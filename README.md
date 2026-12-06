@@ -63,6 +63,13 @@
 > **为什么极适合设计师抽卡？**  
 > 可以清楚看到：练出来的 LoRA **精准学会了整车的比例姿态、干净的曲面雕塑感与标志性前脸特征**，但并没有生成和原图一模一样的死板复刻（例如车身形态已自然延展为全新轮廓与细节）。**“记神不抄形”** 的特性，让设计师既能稳稳锁住品牌/系列设计语言，又能持续抽出源源不断的新造型灵感。
 
+#### 🏷️ 配套打标秘籍：特征隔离打标 Skill（`realtime-lora-captioner`）
+
+能做到“3 张图练出特征不照抄”，关键在于**打标策略**。项目内自带了完整可用的 AI 打标 Skill：[`realtime-lora-captioner/SKILL.md`](realtime-lora-captioner/SKILL.md)（含触发词查重登记表 [`lora-registry.md`](realtime-lora-captioner/lora-registry.md)）：
+
+- **特征隔离（Feature Isolation）**：只写视角、底色、背景、灯光、水印/车牌等可变元素，**刻意省略核心造型语言**（如灯组、格栅、轮毂、折线特征），迫使训练器把核心设计语言全部绑定到触发词上，并按规范自动生成同名 `.txt` 标签文件。
+- **跨行业轻松改写**：本 Skill 当前针对**汽车造型设计**定制；如果你是做**首饰、服装、家具、消费电子或工业产品设计**，直接把 [`realtime-lora-captioner/SKILL.md`](realtime-lora-captioner/SKILL.md) 发给任意 AI 助手（如 Claude / ChatGPT / Cursor / Antigravity 等），让它参考这份模板改写成你对应行业的专用打标 Skill 即可！
+
 ---
 
 ### 2. 有规律的「多 LoRA 智能混抽」设计抽卡系统
@@ -143,7 +150,8 @@ Huazao-Studio/
 │   └── lora_training/        # LoRA 训练底模
 ├── web/                      # 前端工作台与训练界面
 ├── workflows/                # ComfyUI 标准工作流模板
-└── system_prompts/           # 各模型专属提示词优化预设
+├── system_prompts/           # 各模型专属提示词优化预设
+└── realtime-lora-captioner/  # 特征隔离自动打标 Skill（含触发词登记表）
 ```
 
 ---

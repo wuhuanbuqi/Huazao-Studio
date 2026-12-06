@@ -157,6 +157,13 @@ Huazao-Studio/
 
 ---
 
+## 🙏 致谢（Acknowledgements）
+
+- 特别感谢开源社区大佬 **[shootthesound/comfyUI-Realtime-Lora](https://github.com/shootthesound/comfyUI-Realtime-Lora)** 为本项目提供的宝贵思路与灵感启发！
+- 同时感谢 **ComfyUI**、**ai-toolkit** 等优秀开源生态项目及广大社区贡献者。
+
+---
+
 ## 🤝 商务合作与企业定制
 
 - **支持企业定制工作流程**（汽车 / 首饰 / 服装 / 家具 / 工业产品设计专属抽卡流水线、私有化部署与批量训练方案）

@@ -1,0 +1,145 @@
+{
+  "model": {
+    "class_type": "UNETLoader",
+    "inputs": {
+      "unet_name": "flux-2-klein-9b.safetensors",
+      "weight_dtype": "fp8_e4m3fn"
+    }
+  },
+  "clip": {
+    "class_type": "CLIPLoader",
+    "inputs": {
+      "clip_name": "qwen_3_8b_fp8mixed.safetensors",
+      "type": "flux2",
+      "device": "default"
+    }
+  },
+  "vae": {
+    "class_type": "VAELoader",
+    "inputs": {
+      "vae_name": "flux2-vae.safetensors"
+    }
+  },
+  "reference": {
+    "class_type": "LoadImage",
+    "inputs": {
+      "image": "input.png"
+    }
+  },
+  "ref_scale": {
+    "class_type": "ImageScale",
+    "inputs": {
+      "image": ["reference", 0],
+      "upscale_method": "lanczos",
+      "width": 1024,
+      "height": 1024,
+      "crop": "disabled"
+    }
+  },
+  "ref_latent": {
+    "class_type": "VAEEncode",
+    "inputs": {
+      "pixels": ["ref_scale", 0],
+      "vae": ["vae", 0]
+    }
+  },
+  "positive": {
+    "class_type": "CLIPTextEncode",
+    "inputs": {
+      "text": "",
+      "clip": ["clip", 0]
+    }
+  },
+  "positive_ref": {
+    "class_type": "ReferenceLatent",
+    "inputs": {
+      "conditioning": ["positive", 0],
+      "latent": ["ref_latent", 0]
+    }
+  },
+  "negative": {
+    "class_type": "ConditioningZeroOut",
+    "inputs": {
+      "conditioning": ["positive", 0]
+    }
+  },
+  "negative_ref": {
+    "class_type": "ReferenceLatent",
+    "inputs": {
+      "conditioning": ["negative", 0],
+      "latent": ["ref_latent", 0]
+    }
+  },
+  "latent": {
+    "class_type": "EmptyFlux2LatentImage",
+    "inputs": {
+      "width": 1024,
+      "height": 1024,
+      "batch_size": 1
+    }
+  },
+  "noise": {
+    "class_type": "RandomNoise",
+    "inputs": {
+      "noise_seed": 0
+    }
+  },
+  "guider": {
+    "class_type": "CFGGuider",
+    "inputs": {
+      "model": ["model", 0],
+      "positive": ["positive_ref", 0],
+      "negative": ["negative_ref", 0],
+      "cfg": 1.0
+    }
+  },
+  "sampler_select": {
+    "class_type": "KSamplerSelect",
+    "inputs": {
+      "sampler_name": "euler"
+    }
+  },
+  "sigmas": {
+    "class_type": "BasicScheduler",
+    "inputs": {
+      "model": ["model", 0],
+      "scheduler": "normal",
+      "steps": 12,
+      "denoise": 1.0
+    }
+  },
+  "sample": {
+    "class_type": "SamplerCustomAdvanced",
+    "inputs": {
+      "noise": ["noise", 0],
+      "guider": ["guider", 0],
+      "sampler": ["sampler_select", 0],
+      "sigmas": ["sigmas", 0],
+      "latent_image": ["latent", 0]
+    }
+  },
+  "decode": {
+    "class_type": "VAEDecode",
+    "inputs": {
+      "samples": ["sample", 0],
+      "vae": ["vae", 0]
+    }
+  },
+  "output_size": {
+    "class_type": "ImageScale",
+    "inputs": {
+      "image": ["decode", 0],
+      "upscale_method": "lanczos",
+      "width": 1024,
+      "height": 1024,
+      "crop": "disabled"
+    }
+  },
+  "save": {
+    "class_type": "SaveImage",
+    "inputs": {
+      "images": ["output_size", 0],
+      "filename_prefix": "画造/生成"
+    }
+  }
+}

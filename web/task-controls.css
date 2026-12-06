@@ -1,0 +1,12 @@
+.task-actions { display: inline-flex; gap: 6px; align-items: center; flex: none; }
+.task-action { display: grid; place-items: center; width: 36px; height: 36px; padding: 0; border: 1px solid var(--line); border-radius: 7px; background: var(--surface); color: var(--ink); cursor: pointer; }
+.task-action svg { width: 17px; height: 17px; }
+.task-action.task-current:not(:disabled) { color: #c94d57; }
+body[data-theme="dark"] .task-action.task-current:not(:disabled) { color: #ff8992; }
+.task-action:hover:not(:disabled) { background: var(--bg); border-color: currentColor; }
+.task-action:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
+.task-action:disabled { opacity: .4; cursor: default; }
+.task-run-row { display: flex; align-items: center; gap: 8px; }
+.task-run-row .generate { flex: 1; min-width: 0; }
+.backend-status { min-width: 0; overflow-wrap: anywhere; }
+.backend-dot { flex-shrink: 0; }

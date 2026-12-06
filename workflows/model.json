@@ -1,0 +1,7 @@
+{
+  "load": {"class_type": "LoadImage", "inputs": {"image": "input.png"}},
+  "model": {"class_type": "UpscaleModelLoader", "inputs": {"model_name": "2xNomosUni_span_multijpg_ldl.safetensors"}},
+  "upscale": {"class_type": "ImageUpscaleWithModel", "inputs": {"upscale_model": ["model", 0], "image": ["load", 0]}},
+  "final_size": {"class_type": "ImageScale", "inputs": {"image": ["upscale", 0], "width": 2048, "height": 1152, "upscale_method": "lanczos", "crop": "disabled"}},
+  "save": {"class_type": "SaveImage", "inputs": {"images": ["final_size", 0], "filename_prefix": "画造/放大"}}
+}

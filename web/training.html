@@ -1,0 +1,2203 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Lora批量训练站</title>
+  <style>
+    :root {
+      --bg-dark: #0a0c10;
+      --card-bg: #141824;
+      --card-border: #232a3b;
+      --card-hover: #2b344a;
+      --accent: #4f46e5;
+      --accent-hover: #4338ca;
+      --accent-light: rgba(99, 102, 241, 0.15);
+      --success: #10b981;
+      --success-glow: rgba(16, 185, 129, 0.2);
+      --danger: #ef4444;
+      --warning: #f59e0b;
+      --text-main: #f8fafc;
+      --text-muted: #94a3b8;
+      --input-bg: #0d1017;
+      --border-focus: #6366f1;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+    }
+
+    body {
+      background-color: var(--bg-dark);
+      color: var(--text-main);
+      padding: 24px;
+      padding-bottom: 120px;
+      line-height: 1.5;
+    }
+
+    .container {
+      max-width: 1320px;
+      margin: 0 auto;
+    }
+
+    /* 顶部导航 */
+    header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding-bottom: 20px;
+      border-bottom: 1px solid var(--card-border);
+      margin-bottom: 24px;
+    }
+
+    .title-group h1 {
+      font-size: 24px;
+      font-weight: 700;
+      background: linear-gradient(135deg, #e0e7ff 0%, #818cf8 100%);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+      letter-spacing: -0.5px;
+    }
+
+    .title-group p {
+      font-size: 13px;
+      color: var(--text-muted);
+      margin-top: 4px;
+    }
+
+    .header-badges {
+      display: flex;
+      gap: 12px;
+      align-items: center;
+    }
+
+    .status-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 7px 16px;
+      border-radius: 9999px;
+      font-size: 13px;
+      font-weight: 500;
+      background: #111827;
+      border: 1px solid var(--card-border);
+    }
+
+    .dot {
+      width: 10px;
+      height: 10px;
+      border-radius: 50%;
+    }
+    .dot.online { background-color: var(--success); box-shadow: 0 0 10px var(--success); }
+    .dot.offline { background-color: var(--danger); box-shadow: 0 0 10px var(--danger); }
+    .dot.busy { background-color: var(--warning); box-shadow: 0 0 10px var(--warning); }
+
+    /* 控制面板 */
+    .control-panel {
+      background: var(--card-bg);
+      border: 1px solid var(--card-border);
+      border-radius: 14px;
+      padding: 22px;
+      margin-bottom: 24px;
+      box-shadow: 0 10px 30px rgba(0, 0, 0, 0.35);
+    }
+
+    .panel-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 16px;
+      align-items: flex-end;
+    }
+
+    .form-group {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      flex: 1;
+      min-width: 220px;
+    }
+
+    .form-group label {
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--text-muted);
+      text-transform: uppercase;
+      letter-spacing: 0.5px;
+    }
+
+    input[type="text"], input[type="number"], select {
+      background: var(--input-bg);
+      border: 1px solid var(--card-border);
+      border-radius: 8px;
+      padding: 10px 14px;
+      color: var(--text-main);
+      font-size: 14px;
+      outline: none;
+      transition: all 0.2s ease;
+    }
+
+    input[type="text"]:focus, input[type="number"]:focus, select:focus {
+      border-color: var(--border-focus);
+      box-shadow: 0 0 0 3px rgba(99, 102, 241, 0.2);
+    }
+
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      padding: 10px 18px;
+      border-radius: 8px;
+      font-size: 14px;
+      font-weight: 600;
+      cursor: pointer;
+      border: none;
+      transition: all 0.2s ease;
+    }
+
+    .btn-primary {
+      background: var(--accent);
+      color: white;
+    }
+    .btn-primary:hover {
+      background: var(--accent-hover);
+      transform: translateY(-1px);
+    }
+
+    .btn-secondary {
+      background: #1e2433;
+      color: var(--text-main);
+      border: 1px solid var(--card-border);
+    }
+    .btn-secondary:hover {
+      background: #2a3247;
+      border-color: #3b4663;
+    }
+
+    .btn-icon-only {
+      padding: 10px;
+    }
+
+    /* 任务列表头 */
+    .task-bar {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 16px;
+      padding: 0 4px;
+    }
+
+    .task-stats {
+      font-size: 14px;
+      color: var(--text-muted);
+    }
+    .task-stats strong {
+      color: var(--text-main);
+    }
+
+    /* 任务卡片流 */
+    .task-list {
+      display: flex;
+      flex-direction: column;
+      gap: 18px;
+    }
+
+    .task-card {
+      background: var(--card-bg);
+      border: 1px solid var(--card-border);
+      border-radius: 14px;
+      padding: 18px;
+      transition: all 0.2s ease;
+    }
+
+    .task-card:hover {
+      border-color: #38425d;
+    }
+
+    .card-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 14px;
+      padding-bottom: 12px;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.05);
+    }
+
+    .card-header-left {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+
+    .card-title {
+      font-size: 16px;
+      font-weight: 600;
+      color: #fff;
+    }
+
+    .badge-count {
+      background: var(--accent-light);
+      color: #a5b4fc;
+      border: 1px solid rgba(99, 102, 241, 0.3);
+      padding: 2px 10px;
+      border-radius: 9999px;
+      font-size: 12px;
+      font-weight: 600;
+    }
+
+    /* 图片与提示词自适应网格 */
+    .images-grid {
+      display: grid;
+      gap: 14px;
+    }
+
+    .grid-1 { grid-template-columns: 1fr; max-width: 480px; }
+    .grid-2 { grid-template-columns: repeat(2, 1fr); }
+    .grid-3 { grid-template-columns: repeat(3, 1fr); }
+    .grid-4 { grid-template-columns: repeat(4, 1fr); }
+
+    .image-item {
+      background: #0d1017;
+      border: 1px solid var(--card-border);
+      border-radius: 10px;
+      padding: 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .thumb-wrap {
+      width: 100%;
+      height: 190px;
+      background: #05070a;
+      border-radius: 8px;
+      overflow: hidden;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      border: 1px solid rgba(255, 255, 255, 0.03);
+    }
+
+    .thumb-wrap img {
+      width: 0;
+      flex: 1 1 0;
+      min-width: 0;
+      height: 100%;
+      object-fit: contain;
+    }
+
+    .caption-box label {
+      font-size: 11px;
+      font-weight: 600;
+      color: var(--text-muted);
+      margin-bottom: 6px;
+      display: block;
+    }
+
+    textarea {
+      width: 100%;
+      height: 72px;
+      background: var(--input-bg);
+      border: 1px solid var(--card-border);
+      border-radius: 6px;
+      padding: 8px 10px;
+      color: var(--text-main);
+      font-size: 12px;
+      line-height: 1.4;
+      resize: vertical;
+      outline: none;
+      transition: border-color 0.2s;
+    }
+    textarea:focus {
+      border-color: var(--border-focus);
+    }
+
+    /* 底部悬浮条 */
+    .sticky-footer {
+      position: fixed;
+      bottom: 0;
+      left: 0;
+      right: 0;
+      background: rgba(14, 17, 26, 0.96);
+      backdrop-filter: blur(14px);
+      border-top: 1px solid var(--card-border);
+      padding: 16px 24px;
+      box-shadow: 0 -10px 30px rgba(0, 0, 0, 0.5);
+      z-index: 100;
+    }
+
+    .footer-inner {
+      max-width: 1320px;
+      margin: 0 auto;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+
+    .footer-info {
+      font-size: 14px;
+      display: flex;
+      align-items: center;
+      gap: 16px;
+    }
+
+    .btn-launch {
+      background: linear-gradient(135deg, #10b981 0%, #059669 100%);
+      color: white;
+      padding: 13px 32px;
+      font-size: 15px;
+      border-radius: 10px;
+      box-shadow: 0 4px 18px rgba(16, 185, 129, 0.35);
+      letter-spacing: 0.3px;
+    }
+    .btn-launch:hover:not(:disabled) {
+      background: linear-gradient(135deg, #059669 0%, #047857 100%);
+      transform: translateY(-2px);
+      box-shadow: 0 6px 22px rgba(16, 185, 129, 0.45);
+    }
+    .btn-launch:disabled {
+      background: #374151;
+      color: #9ca3af;
+      cursor: not-allowed;
+      box-shadow: none;
+      transform: none;
+    }
+
+    /* 收起看板后的悬浮返回入口 */
+    .mini-monitor-btn {
+      position: fixed;
+      right: 24px;
+      bottom: 112px;
+      z-index: 150;
+      display: none;
+      align-items: center;
+      gap: 10px;
+      padding: 11px 18px;
+      border-radius: 9999px;
+      border: 1px solid rgba(99, 102, 241, 0.45);
+      background: #141824;
+      color: var(--text-main);
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      box-shadow: 0 10px 30px rgba(0, 0, 0, 0.5);
+      transition: all 0.2s ease;
+    }
+
+    .mini-monitor-btn:hover {
+      border-color: var(--border-focus);
+      transform: translateY(-2px);
+      box-shadow: 0 14px 34px rgba(79, 70, 229, 0.3);
+    }
+
+    .mini-monitor-btn .chevron {
+      color: var(--text-muted);
+    }
+
+    /* 训练实时监控大面板 (Modal) */
+    .monitor-overlay {
+      display: none;
+      position: fixed;
+      top: 0; left: 0; right: 0; bottom: 0;
+      background: rgba(4, 6, 10, 0.88);
+      backdrop-filter: blur(8px);
+      z-index: 2000;
+      align-items: center;
+      justify-content: center;
+      padding: 24px;
+    }
+
+    .monitor-box {
+      background: var(--card-bg);
+      border: 1px solid #2d374d;
+      border-radius: 18px;
+      width: 100%;
+      max-width: 860px;
+      box-shadow: 0 25px 60px rgba(0, 0, 0, 0.7);
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+      animation: modalFadeIn 0.25s ease-out;
+    }
+
+    @keyframes modalFadeIn {
+      from { opacity: 0; transform: scale(0.97); }
+      to { opacity: 1; transform: scale(1); }
+    }
+
+    .monitor-header {
+      padding: 20px 24px;
+      background: #111522;
+      border-bottom: 1px solid var(--card-border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+
+    .monitor-title {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      font-size: 17px;
+      font-weight: 700;
+    }
+
+    .pulse-dot {
+      width: 12px;
+      height: 12px;
+      background-color: var(--success);
+      border-radius: 50%;
+      box-shadow: 0 0 0 0 rgba(16, 185, 129, 0.7);
+      animation: pulse 1.8s infinite cubic-bezier(0.66, 0, 0, 1);
+    }
+
+    @keyframes pulse {
+      0% { box-shadow: 0 0 0 0 rgba(16, 185, 129, 0.7); }
+      70% { box-shadow: 0 0 0 10px rgba(16, 185, 129, 0); }
+      100% { box-shadow: 0 0 0 0 rgba(16, 185, 129, 0); }
+    }
+
+    .monitor-content {
+      padding: 24px;
+      display: flex;
+      flex-direction: column;
+      gap: 20px;
+      max-height: 75vh;
+      overflow-y: auto;
+    }
+
+    /* 指标矩阵看板 */
+    .metrics-grid {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 12px;
+    }
+
+    .metric-card {
+      background: #0d1017;
+      border: 1px solid var(--card-border);
+      border-radius: 12px;
+      padding: 14px;
+      text-align: center;
+    }
+
+    .metric-card .label {
+      font-size: 11px;
+      font-weight: 600;
+      color: var(--text-muted);
+      margin-bottom: 6px;
+      text-transform: uppercase;
+      letter-spacing: 0.5px;
+    }
+
+    .metric-card .val {
+      font-size: 20px;
+      font-weight: 700;
+      color: #fff;
+    }
+
+    .metric-card .val.highlight {
+      color: #6ee7b7;
+    }
+
+    /* 大进度条 */
+    .progress-section {
+      background: #0d1017;
+      border: 1px solid var(--card-border);
+      border-radius: 12px;
+      padding: 16px 20px;
+    }
+
+    .progress-info {
+      display: flex;
+      justify-content: space-between;
+      font-size: 13px;
+      margin-bottom: 10px;
+    }
+
+    .progress-bar-wrap {
+      width: 100%;
+      height: 12px;
+      background: #19202f;
+      border-radius: 9999px;
+      overflow: hidden;
+      position: relative;
+    }
+
+    .progress-bar {
+      height: 100%;
+      width: 0%;
+      background: linear-gradient(90deg, #4f46e5, #10b981);
+      border-radius: 9999px;
+      transition: width 0.3s ease;
+      position: relative;
+    }
+
+    /* 实时日志窗口 */
+    .console-section {
+      background: #080a0f;
+      border: 1px solid #1a2130;
+      border-radius: 10px;
+      overflow: hidden;
+    }
+
+    .console-header {
+      background: #10141f;
+      padding: 8px 14px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 12px;
+      color: var(--text-muted);
+      border-bottom: 1px solid #1a2130;
+    }
+
+    .console-log {
+      height: 160px;
+      overflow-y: auto;
+      padding: 10px 14px;
+      font-family: "Consolas", "Monaco", "Courier New", monospace;
+      font-size: 12px;
+      color: #94a3b8;
+      line-height: 1.5;
+      white-space: pre-wrap;
+      word-break: break-all;
+    }
+
+    .console-log .log-highlight {
+      color: #38bdf8;
+    }
+
+    .console-log .log-success {
+      color: #4ade80;
+    }
+
+    .console-log .log-error {
+      color: #f87171;
+    }
+
+    /* 监控页底部操作栏 */
+    .monitor-footer {
+      padding: 16px 24px;
+      background: #111522;
+      border-top: 1px solid var(--card-border);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 10px;
+    }
+    .monitor-actions { display: flex; flex-wrap: wrap; gap: 10px; margin-left: auto; }
+
+    .btn-stop {
+      background: #ef4444;
+      color: white;
+      padding: 10px 22px;
+    }
+    .btn-stop:hover {
+      background: #dc2626;
+    }
+
+    .spin {
+      animation: spin 1s linear infinite;
+    }
+    @keyframes spin {
+      from { transform: rotate(0deg); }
+      to { transform: rotate(360deg); }
+    }
+  
+/* Training workstation: shared appearance with the generation workspace. */
+:root{--bg-dark:#f5f6f9;--card-bg:#fff;--card-border:#e9ebf0;--card-hover:#d8dce8;--accent:#6a5af9;--accent-hover:#5d4de6;--accent-light:#f0eefe;--success:#10a976;--success-glow:rgba(16,169,118,.12);--danger:#dc4f58;--warning:#c8871e;--text-main:#202431;--text-muted:#858d9c;--text-secondary:#858d9c;--input-bg:#fafbfc;--border-focus:#8b80ff;--thumb-bg:#f1f2f6;--console-bg:#202431;--console-text:#c9d1df}
+body[data-workspace-theme="dark"]{--bg-dark:#151821;--card-bg:#222632;--card-border:#383f4e;--card-hover:#566075;--text-main:#ecedf4;--text-muted:#a2abbc;--text-secondary:#a2abbc;--input-bg:#191d27;--thumb-bg:#191d27;--console-bg:#151821;--accent-light:#403967;--border-focus:#a59afe}
+body[data-workspace-theme="eye"]{--bg-dark:#edf2e7;--card-bg:#f6f8ef;--card-border:#d9e3d2;--card-hover:#c2d0b9;--text-main:#344438;--text-muted:#7c8e7c;--text-secondary:#7c8e7c;--input-bg:#edf3e8;--thumb-bg:#e6eee0}
+body[data-workspace-theme="pink"]{--bg-dark:#e7dcd9;--card-bg:#f5ece9;--card-border:#e4d5d2;--card-hover:#d5bfc1;--input-bg:#fbf7f7;--thumb-bg:#e9dfdc}
+body[data-workspace-theme="mint"]{--bg-dark:#e2f0e9;--card-bg:#f5fbf7;--card-border:#d5e8dc;--card-hover:#b8d7c6;--input-bg:#f7fbf8;--thumb-bg:#e5f0e9}
+body[data-workspace-theme="blue"]{--bg-dark:#e3ebf5;--card-bg:#f5f9fd;--card-border:#d8e4f1;--card-hover:#b8cee1;--input-bg:#f8fbfe;--thumb-bg:#e8eff7}
+body[data-workspace-theme="purple"]{--bg-dark:#ece7f3;--card-bg:#faf7fc;--card-border:#e6dfee;--card-hover:#cfc3dc;--input-bg:#fcfafd;--thumb-bg:#eee9f4}
+body[data-workspace-theme="green"]{--bg-dark:#e6eee4;--card-bg:#f7faf5;--card-border:#dbe7d8;--card-hover:#bfd3bd;--input-bg:#f9fcf8;--thumb-bg:#e9f0e6}
+body{padding:28px 32px 120px;font-size:14px}
+.container,.footer-inner{max-width:none;width:100%}
+header{padding-bottom:18px;margin-bottom:20px;border-color:var(--card-border)}
+.title-group h1{font-size:22px;background:none;color:var(--text-main);-webkit-text-fill-color:var(--text-main);letter-spacing:0}
+.title-group p{color:var(--text-muted);font-size:12px;letter-spacing:0}
+.status-badge{background:var(--card-bg);color:var(--text-main);border-color:var(--card-border);padding:8px 13px;box-shadow:none}
+.dot.online,.dot.offline,.dot.busy{box-shadow:none}
+.control-panel,.task-card{background:var(--card-bg);border:1px solid var(--card-border);border-radius:12px;box-shadow:0 3px 15px rgba(32,36,59,.025)}
+.control-panel{padding:22px;margin-bottom:22px}.task-list{gap:14px}.task-card{padding:18px}.task-card:hover{border-color:var(--card-hover)}
+.form-group label{color:var(--text-muted);font-size:12px;text-transform:none;letter-spacing:0}
+input[type="text"],input[type="number"],select,textarea{background:var(--input-bg);border:1px solid var(--card-border);color:var(--text-main);border-radius:8px}
+input[type="text"]:focus,input[type="number"]:focus,select:focus,textarea:focus{border-color:var(--border-focus);box-shadow:0 0 0 3px rgba(106,90,249,.10)}
+.btn{border-radius:8px;font-size:13px;font-weight:600}.btn-primary{background:var(--accent);color:white}.btn-primary:hover{background:var(--accent-hover);transform:none}
+.btn-secondary{background:var(--card-bg);color:var(--text-main);border:1px solid var(--card-border)}.btn-secondary:hover{background:var(--accent-light);border-color:var(--border-focus)}
+.card-header{border-color:var(--card-border)}.card-title{color:var(--text-main)}.badge-count{color:var(--accent);background:var(--accent-light);border-color:transparent}
+.image-item{background:var(--input-bg);border-color:var(--card-border)}.thumb-wrap{background:var(--thumb-bg);border-color:var(--card-border)}
+.sticky-footer{background:var(--card-bg);border-color:var(--card-border);box-shadow:0 -5px 20px rgba(32,36,59,.06);backdrop-filter:none;padding:14px 32px}
+#footerSelectedCount{color:var(--accent)!important}.btn-launch{background:var(--accent);color:white;box-shadow:none;border-radius:9px}.btn-launch:hover:not(:disabled){background:var(--accent-hover);transform:none;box-shadow:none}.btn-launch:disabled{background:var(--card-border);color:var(--text-muted)}
+.mini-monitor-btn{background:var(--card-bg);border-color:var(--card-border);color:var(--text-main);box-shadow:0 6px 24px rgba(32,36,59,.12)}.mini-monitor-btn:hover{box-shadow:0 8px 28px rgba(32,36,59,.15)}
+.monitor-overlay{background:rgba(25,28,40,.55);backdrop-filter:blur(4px)}.monitor-box{background:var(--card-bg);border-color:var(--card-border);box-shadow:0 20px 70px rgba(25,28,40,.25)}
+.monitor-header,.monitor-footer{background:var(--card-bg);border-color:var(--card-border)}.metric-card,.progress-section{background:var(--input-bg);border-color:var(--card-border)}.metric-card .val{color:var(--text-main)}.metric-card .val.highlight{color:var(--success)}.progress-bar-wrap{background:var(--card-border)}.progress-bar{background:var(--accent)}
+.console-section{background:var(--console-bg);border-color:var(--console-bg)}.console-header{background:var(--console-bg);border-color:#384050;color:#c9d1df}.console-log{color:var(--console-text)}
+@media(max-width:700px){body{padding:18px 16px 120px}.sticky-footer{padding:12px 16px}.footer-info{gap:6px}.footer-info span:last-child{display:none}.grid-3,.grid-4{grid-template-columns:repeat(2,minmax(0,1fr))}.metrics-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.btn-launch{padding:11px 16px}}
+
+.control-panel{padding:22px}.control-panel>.panel-row{margin:0 0 16px;row-gap:16px}.control-panel>.panel-row .form-group{min-width:180px}.control-panel>.panel-row .form-group>div{min-width:0}.control-panel>.panel-row .form-group>div input{min-width:0}.control-panel>.panel-row input[type="text"],.control-panel>.panel-row input[type="number"],.control-panel>.panel-row select{height:42px}.control-panel .scan-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:2px}.control-panel .scan-actions .header-badges{margin-left:auto}.control-panel .scan-actions .status-badge{font-size:12px;padding:7px 12px}.control-panel .scan-actions>p{flex-basis:100%;margin:2px 0 0!important;line-height:1.55}.control-panel #modelHint{margin:0 0 16px!important}.control-panel #flux2Advanced{margin-top:0!important;margin-bottom:16px}.control-panel #flux2Advanced>.panel-row{margin-top:0!important}.control-panel #flux2Advanced>p{margin-top:8px}@media(max-width:700px){.control-panel .scan-actions .header-badges{flex-basis:100%;margin:4px 0 0}.control-panel>.panel-row .form-group{min-width:160px}}
+.control-panel>.training-parameters{display:grid;grid-template-columns:1.3fr repeat(4,minmax(0,1fr));gap:16px;align-items:end}.control-panel>.training-parameters .form-group{min-width:0}@media(max-width:850px){.control-panel>.training-parameters{grid-template-columns:repeat(3,minmax(0,1fr))}}@media(max-width:560px){.control-panel>.training-parameters{grid-template-columns:repeat(2,minmax(0,1fr))}}.control-panel .header-badges[hidden]{display:none!important}.training-mode-switch{display:flex;gap:8px;margin:0 0 14px}.training-mode-tab{display:flex;align-items:baseline;gap:10px;border:1px solid var(--card-border);border-radius:9px;background:var(--card-bg);color:var(--text-main);padding:11px 15px;cursor:pointer}.training-mode-tab strong{font-size:13px}.training-mode-tab span{font-size:11px;color:var(--text-muted)}.training-mode-tab[aria-pressed="true"]{border-color:var(--accent);background:var(--accent-light);color:var(--accent)}.training-mode-tab:disabled{opacity:.55;cursor:not-allowed}.training-mode-hint{font-size:12px;color:var(--text-muted);line-height:1.55;margin:0 0 14px}.training-mode-hint:empty{display:none}@media(max-width:600px){.training-mode-tab{flex:1;align-items:flex-start;flex-direction:column;gap:3px}.training-mode-tab span{line-height:1.4}}.images-grid[hidden]{display:none}.task-card.is-collapsed .card-header{margin-bottom:0;padding-bottom:0;border-bottom:0}.task-header-actions{display:flex;align-items:center;gap:12px;min-width:0}.task-collapse-btn{flex:none;font-size:12px;padding:6px 10px}.task-folder{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px;color:var(--text-muted)}
+.path-actions,.model-check{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.path-actions input{flex:1 1 220px;min-width:0}
+.model-check{margin:0 0 16px;padding:10px 12px;border-left:3px solid var(--card-hover);background:var(--input-bg)}
+.model-check p{flex:1 1 230px;font-size:13px;overflow-wrap:anywhere}
+.control-panel .model-check > #modelHint{margin:0!important;line-height:1.5}
+.model-check{min-height:56px}
+.model-check[data-ready="true"]{border-color:var(--success)}
+.model-check[data-ready="false"]{border-color:var(--warning)}
+.model-check a{text-decoration:none}.model-check a[hidden],.path-actions [hidden]{display:none}
+.output-settings{margin-top:24px;border-top:1px solid var(--card-border);padding:18px 0}
+.output-settings h2{font-size:16px;margin-bottom:12px}.output-note{font-size:12px;color:var(--text-muted);margin-top:8px}
+    #downloadDialog,#modelScanDialog{width:min(620px,calc(100% - 32px));max-height:85vh;margin:auto;padding:18px;border:1px solid var(--card-border);border-radius:8px;background:var(--card-bg);color:var(--text-main)}
+    #downloadDialog::backdrop,#modelScanDialog::backdrop{background:#14162966}
+    #downloadDialog h2,#modelScanDialog h2{margin:0 0 10px;font-size:16px}
+    #modelScanFolders{padding:0;margin:8px 0;list-style:none;max-height:38vh;overflow:auto}
+    #modelScanFolders li{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:8px 0;border-bottom:1px solid var(--card-border);font-size:13px;overflow-wrap:anywhere}
+    #modelScanFolders .btn,#modelScanSettings,.download-actions .btn{white-space:nowrap}
+    #modelScanHint,#downloadScanWarnings{font-size:12px;color:var(--text-muted);overflow-wrap:anywhere}
+    #modelScanFolders:empty{display:none}
+    #modelScanHint,#modelScanSummary{margin:8px 0 0;font-size:12px;overflow-wrap:anywhere}
+    #modelScanResults ul{max-height:24vh;overflow:auto;padding-inline-start:20px;font-size:12px;overflow-wrap:anywhere}
+    #modelScanPathForm{display:flex;align-items:center;gap:8px}
+    .model-scan-path-field{position:relative;flex:1;min-width:0}
+    #modelScanPath{width:100%;min-width:0;padding-inline-end:44px}
+    #modelScanAdd{position:absolute;inset-inline-end:4px;top:50%;transform:translateY(-50%);width:32px;height:32px;min-height:0;padding:0;border:0;background:transparent}
+    #modelScanAdd:not(:disabled):hover{background:var(--card-border)}
+    #modelScanSavePath{flex:none;white-space:nowrap}
+    #downloadSummary,#downloadPath,#downloadReuse{font-size:12px;overflow-wrap:anywhere;margin:6px 0}
+    #downloadReuse ul{max-height:100px;overflow:auto;padding-inline-start:20px}
+    #downloadPath{color:var(--text-muted);margin:0;flex:1 1 240px;text-align:left;background:none;border:0;padding:0;cursor:pointer}
+    #downloadPath:hover{text-decoration:underline}
+    .download-location{display:flex;align-items:center;flex-wrap:wrap;gap:8px;padding:8px 0;border-bottom:1px solid var(--card-border)}
+    #downloadFiles{max-height:38vh;overflow:auto;padding:0;margin:10px 0;list-style:none}
+    #downloadFiles li{display:grid;grid-template-columns:minmax(0,1fr) auto auto;align-items:center;gap:10px;padding:6px 0;border-bottom:1px solid var(--card-border);font-size:12px;overflow-wrap:anywhere}
+    .download-location .btn,#downloadFiles .btn{padding:5px 9px;min-height:30px;white-space:nowrap}
+    .download-location [hidden]{display:none}
+    .download-actions{display:flex;justify-content:flex-end;gap:8px;margin-top:12px}
+    #modelCancelDownload{color:var(--danger);white-space:nowrap}
+  </style>
+</head>
+<body>
+
+<div class="container">
+  <!-- 顶部状态导航 -->
+
+
+  <!-- 全局配置面板 -->
+  <section class="control-panel">
+    <div class="panel-row">
+      <div class="form-group" style="flex: 1.2;">
+        <label>训练集路径</label>
+        <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+          <input type="text" id="batchFolderInput" placeholder="选择或输入训练集路径" style="flex: 1; min-width: 180px;">
+          <button class="btn btn-secondary btn-icon-only" id="btnBrowse" onclick="selectLocalFolder()" title="选择训练集文件夹" aria-label="选择训练集文件夹">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"></path>
+            </svg>
+          </button>
+      <button class="btn btn-secondary btn-icon-only" onclick="scanTasks()" style="height: 42px;" title="扫描子文件夹" aria-label="扫描子文件夹">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <circle cx="11" cy="11" r="8"></circle>
+          <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+        </svg>
+      </button>
+      <button id="btnScanSingle" class="btn btn-secondary btn-icon-only" onclick="scanTasks('single')" style="height: 42px;" title="扫描当前文件夹" aria-label="扫描当前文件夹">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"></path><circle cx="11" cy="12" r="3"></circle><path d="m13.3 14.3 2 2"></path></svg>
+      </button>
+        </div>
+      </div>
+
+    </div>
+
+    <div class="panel-row">
+      <div class="form-group" style="flex: 1;">
+        <label for="modelTypeInput">训练底模</label>
+        <select id="modelTypeInput" onchange="changeModel()">
+          <option value="flux">FLUX.1-dev</option>
+          <option value="flux2_klein_9b">FLUX.2 Klein Base 9B</option>
+          <option value="zimage_base">Z-Image Base</option>
+        </select>
+      </div>
+      <div class="form-group" style="flex: 3;">
+        <label id="modelPathLabel" for="modelPathInput">本地完整模型目录</label>
+        <div class="path-actions">
+          <input type="text" id="modelPathInput" placeholder="选择模型后自动填写，可改为自己的完整模型目录" oninput="invalidateModelCheck()" onchange="rememberModelPath(); checkStatus()" style="flex: 1; min-width: 0;">
+          <button id="btnBrowseModelPath" class="btn btn-secondary btn-icon-only" onclick="selectModelFolder()" title="选择本机模型目录" aria-label="选择本机模型目录">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"></path></svg>
+          </button>
+          <button id="btnBrowseFluxCheckpoint" class="btn btn-secondary" onclick="selectFluxCheckpoint()" title="选择并检查本机 safetensors 模型" aria-label="选择并检查本机 safetensors 模型">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8l6 6v12a2 2 0 0 1-2 2z"></path><path d="M14 2v6h6"></path></svg>
+            选择模型文件
+          </button>
+        </div>
+      </div>
+    </div>
+    <div id="zimageWeightsRow" class="panel-row" style="display: none;">
+      <div class="form-group" style="flex: 1;">
+        <label>Z-Image 微调模型文件</label>
+        <input type="text" id="zimageWeightsInput" oninput="invalidateModelCheck()" onchange="rememberZimageWeights(); checkStatus()">
+      </div>
+      <button id="btnBrowseZimageWeights" class="btn btn-secondary" onclick="selectZimageWeights()" style="height: 42px;">选择模型文件</button>
+    </div>
+    <div class="model-check">
+      <p id="modelHint" role="status">正在检查底模…</p>
+      <button id="modelScanSettings" class="btn btn-secondary" type="button" onclick="openModelScanSettings()">查找已有模型</button>
+      <button id="modelDownload" class="btn btn-secondary" type="button" onclick="previewModelDownload()" style="white-space:nowrap" hidden>下载缺失文件</button>
+      <button id="modelCancelDownload" class="btn btn-secondary" type="button" onclick="cancelModelDownload()" hidden style="display:none">终止下载</button>
+    </div>
+    <dialog id="modelScanDialog" aria-labelledby="modelScanTitle">
+      <h2 id="modelScanTitle">指定模型文件夹</h2>
+      <ul id="modelScanFolders" aria-label="已添加的模型文件夹"></ul>
+      <form id="modelScanPathForm">
+        <div class="model-scan-path-field">
+          <input id="modelScanPath" type="text" aria-label="模型文件夹路径" placeholder="输入或粘贴文件夹路径" spellcheck="false" required>
+          <button id="modelScanAdd" type="button" class="btn btn-secondary btn-icon-only" onclick="browseModelScanFolder()" title="选择文件夹" aria-label="选择文件夹">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9l-.81-1.2A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"></path></svg>
+          </button>
+        </div>
+        <button id="modelScanSavePath" type="submit" class="btn btn-secondary">添加路径</button>
+      </form>
+      <p id="modelScanHint" role="status" hidden></p>
+      <div id="modelScanResults" hidden>
+        <p id="modelScanSummary" role="status"></p>
+        <ul id="modelScanMatches" aria-label="找到的本地模型文件"></ul>
+        <details id="modelScanMissing" hidden><summary></summary><ul></ul></details>
+      </div>
+      <div class="download-actions">
+        <form method="dialog"><button class="btn btn-secondary">关闭</button></form>
+        <button id="modelScanRun" type="button" class="btn btn-primary" onclick="scanModelFoldersNow()">查找模型</button>
+      </div>
+    </dialog>
+    <dialog id="downloadDialog" aria-labelledby="downloadTitle">
+      <h2 id="downloadTitle">下载清单</h2>
+      <p id="downloadSummary" role="status"></p>
+      <div class="download-location">
+        <button id="downloadPath" type="button" onclick="chooseDownloadFolder()">保存位置：默认模型目录</button>
+        <button id="downloadBrowse" class="btn btn-secondary" type="button" onclick="chooseDownloadFolder()">选择文件夹</button>
+        <button id="downloadDefault" class="btn btn-secondary" type="button" onclick="resetDownloadFolder()" hidden>恢复默认</button>
+      </div>
+      <div class="download-location">
+        <button id="downloadScanSettings" type="button" class="btn btn-secondary" onclick="openModelScanSettings(true)">查找已有模型</button>
+        <span id="downloadScanWarnings" role="status"></span>
+      </div>
+      <details id="downloadReuse" hidden><summary></summary><ul></ul></details>
+      <ul id="downloadFiles" aria-label="缺失文件"></ul>
+      <div class="download-actions">
+        <form method="dialog"><button class="btn btn-secondary" autofocus>关闭</button></form>
+        <button type="button" id="downloadConfirm" class="btn btn-primary" onclick="startModelDownload()" disabled>确认下载</button>
+      </div>
+    </dialog>
+
+    <div class="panel-row training-parameters">
+      <div class="form-group">
+        <label for="trainingModeSelect">训练模式</label>
+        <select id="trainingModeSelect" onchange="changeTrainingMode(this.value)">
+          <option value="quick">快速训练</option>
+          <option value="standard">标准训练</option>
+        </select>
+      </div>
+
+      <div class="form-group" style="flex: 0.8;">
+        <label>训练步数 (Steps)</label>
+        <input type="number" id="stepsInput" value="300" min="1" max="50000" step="1">
+      </div>
+
+      <div class="form-group" style="flex: 0.8;">
+        <label>学习率 (LR)</label>
+        <input type="text" id="lrInput" value="0.00025">
+      </div>
+
+      <div class="form-group" style="flex: 0.8;">
+        <label>LoRA 维度</label>
+        <select id="rankInput">
+          <option value="16" selected>16</option>
+          <option value="32">32</option>
+          <option value="8">8</option>
+          <option value="64">64</option>
+        </select>
+      </div>
+
+      <div class="form-group" style="flex: 0.8;">
+        <label>图像分辨率</label>
+        <select id="resolutionInput">
+          <option value="1024">1024 x 1024</option>
+          <option value="768" selected>768 x 768</option>
+          <option value="512">512 x 512</option>
+        </select>
+      </div>
+
+    </div>
+    <div id="flux2Advanced" style="display:none; margin-top: 12px; color: var(--text-secondary);">
+      <div class="panel-row" style="margin-top: 14px;">
+        <div class="form-group" style="flex:1;"><label>每多少步保存</label><input id="saveEveryInput" type="number" min="1" max="50000" value="250" title="比较不同训练阶段的检查点"></div>
+        <div class="form-group" style="flex:1;"><label>梯度累积</label><input id="accumulationInput" type="number" min="1" max="16" value="1" title="每次参数更新前累积的批次数"></div>
+        <div class="form-group" style="flex:1;"><label>时间步采样</label><select id="timestepInput"><option value="weighted">weighted</option><option value="linear">linear</option><option value="sigmoid">sigmoid</option><option value="shift" hidden>shift</option></select></div>
+        <div class="form-group" id="captionDropoutGroup" style="flex:1;"><label>标签丢弃率（0～1）</label><input id="captionDropoutInput" type="number" min="0" max="1" step="0.01" value="0" title="编辑指令建议默认保留"></div>
+      </div>
+    </div>
+    <section id="professionalSettings" style="display:none;margin-bottom:0;">
+      <div class="panel-row" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:16px;">
+        <div class="form-group"><label>优化器</label><select id="optimizerInput" onchange="changeOptimizer()"><option value="adamw8bit">AdamW 8-bit</option><option value="adam8bit">Adam 8-bit</option><option value="adamw">AdamW</option><option value="adam">Adam</option><option value="adafactor">Adafactor</option><option value="adagrad">Adagrad</option><option value="lion8bit">Lion 8-bit</option><option value="ademamix8bit">AdEMAMix 8-bit</option><option value="prodigy">Prodigy</option><option value="prodigy8bit">Prodigy 8-bit</option></select></div>
+        <div class="form-group"><label>学习率调度器</label><select id="lrSchedulerInput" onchange="updateWarmupVisibility()"><option value="constant">constant</option><option value="constant_with_warmup">constant with warmup</option><option value="cosine">cosine</option><option value="cosine_with_restarts">cosine with restarts</option><option value="linear">linear</option></select></div>
+        <div class="form-group" id="warmupGroup" style="display:none"><label>预热步数</label><input id="warmupInput" type="number" min="0" max="50000" value="100"></div>
+        <div class="form-group" id="dCoefGroup" style="display:none"><label>Prodigy D 系数</label><input id="dCoefInput" type="number" min="0.01" max="10" step="0.1" value="1"></div>
+        <div class="form-group"><label>权重衰减</label><input id="weightDecayInput" type="number" min="0" max="1" step="0.001" value="0.01"></div>
+        <div class="form-group"><label>批大小 Batch size</label><input id="batchSizeInput" type="number" min="1" max="16" value="1"></div>
+        <div class="form-group"><label>最大梯度范数</label><input id="maxGradNormInput" type="number" min="0" max="100" step="0.1" value="1"></div>
+        <div class="form-group"><label>梯度检查点</label><select id="gradientCheckpointInput"><option value="true">开启</option><option value="false">关闭</option></select></div>
+        <div class="form-group"><label>潜空间缓存到磁盘</label><select id="cacheLatentsInput"><option value="false">关闭</option><option value="true">开启</option></select></div>
+      </div>
+    </section>
+    <div class="scan-actions" style="display:none">
+      <div class="header-badges" hidden aria-hidden="true">
+      <div class="status-badge" id="gpuBadge">
+        <span class="dot online" id="engineDot"></span>
+        <span id="gpuText">GPU 检测中...</span>
+      </div>
+    </div>
+    </div>
+  </section>
+
+  <!-- 任务列表头与批量操作 -->
+  <div class="task-bar">
+    <div class="task-stats">
+      已扫描识别到 <strong id="totalTasksCount">0</strong> 组小任务（共 <strong id="totalImagesCount">0</strong> 张图片），已勾选 <strong id="selectedTasksCount">0</strong> 组
+    </div>
+    <div style="display: flex; gap: 10px;">
+      <button class="btn btn-secondary" onclick="setAllTasksCollapsed(true)" style="padding: 6px 14px; font-size: 13px;">全部折叠</button>
+      <button class="btn btn-secondary" onclick="setAllTasksCollapsed(false)" style="padding: 6px 14px; font-size: 13px;">全部展开</button>
+      <button class="btn btn-secondary" onclick="toggleSelectAll(true)" style="padding: 6px 14px; font-size: 13px;">全选</button>
+      <button class="btn btn-secondary" onclick="toggleSelectAll(false)" style="padding: 6px 14px; font-size: 13px;">取消全选</button>
+    </div>
+  </div>
+
+  <!-- 任务卡片展示流 -->
+  <div id="taskList" class="task-list">
+    <!-- 动态卡片 -->
+  </div>
+  <section class="output-settings" aria-labelledby="outputTitle">
+    <h2 id="outputTitle">LoRA 输出</h2>
+    <div class="panel-row">
+      <div class="form-group">
+        <label for="outputDestination">输出方式</label>
+        <select id="outputDestination" onchange="syncOutputDestination()">
+          <option value="folder">保存到指定目录</option>
+          <option value="library">导入平台模型库</option>
+        </select>
+      </div>
+      <div class="form-group" style="flex:3">
+        <label for="outputFolderInput">输出路径</label>
+        <div class="path-actions">
+          <input type="text" id="outputFolderInput" placeholder="项目 output 目录" onchange="outputFolder = this.value; updateStats()">
+          <button class="btn btn-secondary" id="btnBrowseOutput" onclick="selectOutputFolder()">选择目录</button>
+          <button class="btn btn-secondary" onclick="openOutputFolder(false)">打开目录</button>
+        </div>
+      </div>
+    </div>
+    <p id="outputNote" class="output-note"></p>
+  </section>
+</div>
+
+<!-- 底部固定悬浮提交栏 -->
+<div class="sticky-footer">
+  <div class="footer-inner">
+    <div class="footer-info">
+      <span>已选待训任务：</span>
+      <span id="footerSelectedCount" style="color: #6ee7b7; font-weight: 700; font-size: 17px;">0</span>
+      <span style="color: var(--text-muted); font-size: 13px;">(支持在卡片中实时修改 Prompt 标签，训练时即时生效)</span>
+    </div>
+    <button id="btnLaunch" class="btn btn-launch" onclick="startBatchTraining()" disabled>
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+        <polygon points="5 3 19 12 5 21 5 3"></polygon>
+      </svg>
+      <span>开始训练</span>
+    </button>
+  </div>
+</div>
+
+<!-- 收起看板后的悬浮返回入口 -->
+<button id="miniMonitor" class="mini-monitor-btn" onclick="openMonitor()" aria-label="返回训练看板">
+  <span class="dot busy" id="miniMonitorDot"></span>
+  <span id="miniMonitorText">训练中</span>
+  <svg class="chevron" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <polyline points="9 18 15 12 9 6"></polyline>
+  </svg>
+</button>
+
+<!-- 实时训练监控看板 (Modal) -->
+<div id="monitorOverlay" class="monitor-overlay">
+  <div class="monitor-box">
+    <!-- 看板头部 -->
+    <div class="monitor-header">
+      <div style="display: flex; align-items: center; gap: 14px;">
+        <button class="btn btn-secondary btn-icon-only" onclick="minimizeMonitor()" title="返回任务列表（训练继续进行）" aria-label="返回任务列表">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <line x1="19" y1="12" x2="5" y2="12"></line>
+            <polyline points="12 19 5 12 12 5"></polyline>
+          </svg>
+        </button>
+        <div class="monitor-title">
+          <span class="pulse-dot" id="monitorPulse"></span>
+          <span id="monitorMainTitle">正在进行独立训练...</span>
+        </div>
+      </div>
+      <div id="monitorQueueBadge" style="font-size: 13px; color: #a5b4fc; background: #1e2438; padding: 4px 12px; border-radius: 9999px;">
+        任务 [0/0]
+      </div>
+    </div>
+
+    <!-- 看板主体 -->
+    <div class="monitor-content">
+      <!-- 4 核心指标网格 -->
+      <div class="metrics-grid">
+        <div class="metric-card">
+          <div class="label">当前任务</div>
+          <div class="val" id="metricTaskName" style="font-size: 15px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">-</div>
+        </div>
+        <div class="metric-card">
+          <div class="label">步数进度</div>
+          <div class="val highlight" id="metricSteps">0 / 300</div>
+        </div>
+        <div class="metric-card">
+          <div class="label">当前 Loss</div>
+          <div class="val" id="metricLoss" style="color: #38bdf8;">0.0000</div>
+        </div>
+        <div class="metric-card">
+          <div class="label">训练速度 / 预计剩余</div>
+          <div class="val" id="metricSpeed" style="font-size: 14px; line-height: 1.45; white-space: pre-line;">-</div>
+        </div>
+      </div>
+
+      <!-- 实时步数大进度条 -->
+      <div class="progress-section">
+        <div class="progress-info">
+          <span style="font-weight: 600;" id="progressTitle">当前小任务进度</span>
+          <span style="font-weight: 700; color: #6ee7b7;" id="progressPercent">0%</span>
+        </div>
+        <div class="progress-bar-wrap">
+          <div id="progressBar" class="progress-bar"></div>
+        </div>
+      </div>
+
+      <!-- 实时控制台日志 -->
+      <div class="console-section">
+        <div class="console-header">
+          <span>AI-Toolkit 引擎实时控制台输出</span>
+          <span id="consoleStatusText">正在执行...</span>
+        </div>
+        <div id="consoleLog" class="console-log">
+          <!-- 日志动态追加 -->
+        </div>
+      </div>
+    </div>
+
+    <!-- 看板底部操作栏 -->
+    <div class="monitor-footer">
+      <button id="btnOpenBatch" class="btn btn-secondary" onclick="openOutputFolder()" disabled>
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"></path>
+        </svg>
+        <span>打开模型输出目录</span>
+      </button>
+
+      <div class="monitor-actions">
+        <button id="btnPauseTraining" class="btn btn-secondary" onclick="toggleTrainingPause()" disabled>暂停训练</button>
+        <button id="btnStopTraining" class="btn btn-stop" onclick="stopTraining()" title="停止当前训练" aria-label="停止当前训练">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="3" y="3" width="18" height="18" rx="2" ry="2"></rect>
+          </svg>
+        </button>
+        <button id="btnStopRemainingTraining" type="button" class="btn btn-secondary" onclick="stopRemainingTraining()" title="停止后续训练" aria-label="停止后续训练" disabled>
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 5h10M11 9h10M11 13h7M3 17l4 4m0-4-4 4"/></svg>
+        </button>
+        <button id="btnCloseMonitor" class="btn btn-secondary" onclick="closeMonitor()" style="display: none;">
+          <span>返回主控制台</span>
+        </button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+  let tasksData = [];
+  let pollTimer = null;
+  let isTrainingActive = false;
+  let monitorMinimized = false;
+  let defaultsApplied = false;
+  let modelProfiles = {};
+  const removedModelTypes = new Set(['qwen_image', 'qwen_image:2512']);
+  const storedModelType = localStorage.getItem('trainer.modelType');
+  const savedModelType = removedModelTypes.has(storedModelType) ? 'qwen_image_2' : storedModelType;
+  if (savedModelType && !Array.from(document.getElementById('modelTypeInput').options).some(o => o.value === savedModelType)) {
+    document.getElementById('modelTypeInput').add(new Option(savedModelType === 'qwen_image_2' ? 'Qwen-Image-2.1' : savedModelType, savedModelType));
+  }
+  if (savedModelType) document.getElementById('modelTypeInput').value = savedModelType;
+  let trainingMode = localStorage.getItem('trainer.trainingMode') || (savedModelType === 'flux2_klein_9b' ? 'standard' : 'quick');
+  if (!['quick','standard'].includes(trainingMode)) trainingMode = 'quick';
+  let scannedTrainingMode = null;
+  document.getElementById('modelPathInput').value = modelPathOverride(document.getElementById('modelTypeInput').value);
+  document.getElementById('zimageWeightsInput').value = localStorage.getItem('trainer.zimageWeights') || '';
+  let modelReady = false, statusSequence = 0, libraryRoot = '', outputFolder = '', exportedCount = 0, catalogSignature = '';
+  let checkedModelKey = '';
+  const pendingDownloads = new Map();
+  let downloadPlan = null, downloadPreviewSequence = 0, downloadStarting = false, downloadCancelling = false;
+
+  async function modelDownloadRequest(suffix, payload) {
+    const response = await fetch('/api/train/model-download' + suffix, {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(payload)});
+    const data = await response.json();
+    if (!data.success) throw new Error(data.error || '请求失败');
+    return data;
+  }
+
+  function downloadSize(bytes) {
+    for (const [unit, size] of [['GiB', 1024**3], ['MiB', 1024**2], ['KiB', 1024]]) {
+      if (bytes >= size) return `${(bytes / size).toFixed(2)} ${unit}`;
+    }
+    return `${bytes} B`;
+  }
+
+  const SCAN_FOLDERS_KEY = 'trainer.modelScanFolders';
+  const MAX_SCAN_FOLDERS = 12;
+  let modelScanPickerBusy = false;
+  let modelScanDialogSession = 0;
+  let modelScanSequence = 0;
+  let modelScanRunning = false;
+  let scanReturnToPreview = false;
+  let canPreviewModel = true;
+
+  function modelScanFolders() {
+    try {
+      const value = JSON.parse(localStorage.getItem(SCAN_FOLDERS_KEY) || '[]');
+      return Array.isArray(value) ? value.filter(path => typeof path === 'string' && path).slice(0, MAX_SCAN_FOLDERS) : [];
+    } catch (_) { return []; }
+  }
+
+  function renderModelScanFolders(message) {
+    const list = document.getElementById('modelScanFolders');
+    const folders = modelScanFolders();
+    list.replaceChildren();
+    folders.forEach((path, index) => {
+      const row = document.createElement('li');
+      const name = document.createElement('span');
+      name.textContent = path;
+      const remove = document.createElement('button');
+      remove.type = 'button';
+      remove.className = 'btn btn-secondary';
+      remove.textContent = '移除';
+      remove.setAttribute('aria-label', '移除文件夹 ' + path);
+      remove.onclick = () => {
+        localStorage.setItem(SCAN_FOLDERS_KEY, JSON.stringify(modelScanFolders().filter((_, i) => i !== index)));
+        resetModelScanResults();
+        renderModelScanFolders();
+      };
+      row.append(name, remove);
+      list.append(row);
+    });
+    showModelScanMessage(message);
+    const browse = document.getElementById('modelScanAdd');
+    browse.disabled = modelScanPickerBusy || folders.length >= MAX_SCAN_FOLDERS;
+    browse.title = modelScanPickerBusy ? '正在等待系统文件夹选择窗口' : '选择文件夹';
+    document.getElementById('modelScanSavePath').disabled = folders.length >= MAX_SCAN_FOLDERS;
+    document.getElementById('modelScanRun').disabled = !canPreviewModel || modelScanRunning;
+  }
+
+  function showModelScanMessage(message) {
+    const hint = document.getElementById('modelScanHint');
+    hint.textContent = message || '';
+    hint.hidden = !message;
+  }
+
+  function openModelScanSettings(fromPreview = false) {
+    const dialog = document.getElementById('modelScanDialog');
+    if (downloadStarting || dialog.open) return;
+    modelScanDialogSession++;
+    resetModelScanResults();
+    scanReturnToPreview = fromPreview;
+    if (fromPreview) document.getElementById('downloadDialog').close();
+    renderModelScanFolders();
+    dialog.showModal();
+  }
+
+  document.getElementById('modelScanDialog').addEventListener('close', () => {
+    if (scanReturnToPreview) {
+      scanReturnToPreview = false;
+      previewModelDownload();
+    }
+  });
+
+  function saveModelScanFolder(value) {
+    const path = value.trim().replace(/^"(.*)"$/, '$1').replace(/\//g, '\\').replace(/\\+$/, '');
+    if (!/^(?:[a-z]:\\[^\\]|\\\\[^\\]+\\[^\\]+)/i.test(path)) return '请输入模型文件夹的完整路径，不要选择磁盘根目录。';
+    const folders = modelScanFolders();
+    if (folders.some(item => item.replace(/\//g, '\\').toLowerCase() === path.toLowerCase())) return;
+    if (folders.length >= MAX_SCAN_FOLDERS) return `最多可添加 ${MAX_SCAN_FOLDERS} 个文件夹。`;
+    localStorage.setItem(SCAN_FOLDERS_KEY, JSON.stringify([...folders, path]));
+  }
+
+  function addModelScanPath() {
+    const input = document.getElementById('modelScanPath');
+    const message = saveModelScanFolder(input.value);
+    if (!message) {
+      input.value = '';
+      resetModelScanResults();
+    }
+    renderModelScanFolders(message);
+    if (message) input.focus();
+    return !message;
+  }
+
+  document.getElementById('modelScanPath').addEventListener('input', () => {
+    showModelScanMessage();
+    resetModelScanResults();
+  });
+  document.getElementById('modelScanPathForm').addEventListener('submit', event => {
+    event.preventDefault();
+    addModelScanPath();
+  });
+
+  async function browseModelScanFolder() {
+    if (modelScanPickerBusy) return;
+    const dialog = document.getElementById('modelScanDialog');
+    const session = modelScanDialogSession;
+    modelScanPickerBusy = true;
+    renderModelScanFolders();
+    const input = document.getElementById('modelScanPath');
+    const initialPath = input.value;
+    const controller = new AbortController();
+    const notice = setTimeout(() => {
+      if (dialog.open && session === modelScanDialogSession) showModelScanMessage('系统选择窗口尚未返回，可以直接输入或粘贴文件夹路径。');
+    }, 3500);
+    const deadline = setTimeout(() => controller.abort(), 125000);
+    let message;
+    try {
+      const response = await fetch('/api/select_folder', {cache:'no-store', signal:controller.signal});
+      if (!response.ok) throw new Error('无法打开文件夹选择器');
+      const data = await response.json();
+      if (data.success && data.path && dialog.open && session === modelScanDialogSession && input.value === initialPath) {
+        input.value = data.path;
+        resetModelScanResults();
+      }
+      if (data.error) message = data.error;
+    } catch (_) {
+      message = '无法打开文件夹选择器，可直接粘贴文件夹路径。';
+    } finally {
+      clearTimeout(notice);
+      clearTimeout(deadline);
+      modelScanPickerBusy = false;
+      if (dialog.open) renderModelScanFolders(session === modelScanDialogSession ? message : undefined);
+    }
+  }
+
+  function resetModelScanResults() {
+    modelScanSequence++;
+    modelScanRunning = false;
+    document.getElementById('modelScanResults').hidden = true;
+    document.getElementById('modelScanRun').disabled = !canPreviewModel;
+  }
+
+  async function scanModelFoldersNow() {
+    if (document.getElementById('modelScanPath').value.trim() && !addModelScanPath()) return;
+    const scanFolders = modelScanFolders();
+    if (!scanFolders.length) {
+      showModelScanMessage('请先指定要查找的模型文件夹。');
+      document.getElementById('modelScanPath').focus();
+      return;
+    }
+    const model = document.getElementById('modelTypeInput');
+    const type = model.value;
+    const dialog = document.getElementById('modelScanDialog');
+    const summary = document.getElementById('modelScanSummary');
+    const matches = document.getElementById('modelScanMatches');
+    const missing = document.getElementById('modelScanMissing');
+    const sequence = ++modelScanSequence;
+    modelScanRunning = true;
+    renderModelScanFolders();
+    matches.replaceChildren();
+    missing.querySelector('ul').replaceChildren();
+    missing.hidden = true;
+    missing.open = false;
+    summary.textContent = '正在查找并校验本地模型…';
+    document.getElementById('modelScanResults').hidden = false;
+    const isCurrent = () => dialog.open && sequence === modelScanSequence;
+    const appendItem = (list, text) => {
+      const item = document.createElement('li');
+      item.textContent = text;
+      list.append(item);
+    };
+    try {
+      const directory = localStorage.getItem('trainer.downloadFolder.' + type) || undefined;
+      const {plan} = await modelDownloadRequest('/preview', {model_type:type, directory, model_path:modelPathOverride(type), scan_folders:scanFolders});
+      if (!isCurrent()) return;
+      if (!Array.isArray(plan.scan_warnings)) {
+        summary.textContent = '当前服务未检查指定文件夹。训练结束后重启画造 Studio，再查找模型。';
+        return;
+      }
+      summary.textContent = `可复用 ${plan.reused.length} 项 · 保存目录已有 ${plan.existing} 项 · 仍缺 ${plan.files.length} 项`;
+      if (plan.scan_warnings.length) showModelScanMessage(plan.scan_warnings.join('；'));
+      for (const file of plan.reused) appendItem(matches, `${file.name}：${file.path}`);
+      if (plan.files.length) {
+        missing.querySelector('summary').textContent = `缺失文件 · ${downloadSize(plan.total)}`;
+        for (const file of plan.files) appendItem(missing.querySelector('ul'), file.name);
+        missing.hidden = false;
+      }
+    } catch (error) {
+      if (isCurrent()) summary.textContent = '无法查找模型：' + error.message;
+    } finally {
+      if (isCurrent()) {
+        modelScanRunning = false;
+        document.getElementById('modelScanRun').disabled = !canPreviewModel;
+      }
+    }
+  }
+
+  async function previewModelDownload(directory) {
+    const model = document.getElementById('modelTypeInput');
+    const type = model.value;
+    const dialog = document.getElementById('downloadDialog');
+    const summary = document.getElementById('downloadSummary');
+    const fileList = document.getElementById('downloadFiles');
+    const reuse = document.getElementById('downloadReuse');
+    const confirm = document.getElementById('downloadConfirm');
+    const scanWarnings = document.getElementById('downloadScanWarnings');
+    const scanFolders = modelScanFolders();
+    const sequence = ++downloadPreviewSequence;
+    downloadPlan = null;
+    document.getElementById('downloadTitle').textContent = model.selectedOptions[0].textContent + ' · 下载清单';
+    directory ||= localStorage.getItem('trainer.downloadFolder.' + type) || undefined;
+    document.getElementById('downloadDefault').hidden = !directory;
+    document.getElementById('downloadPath').textContent = '保存位置：' + (directory || '默认模型目录');
+    fileList.replaceChildren();
+    reuse.hidden = true;
+    reuse.open = false;
+    reuse.querySelector('ul').replaceChildren();
+    confirm.disabled = true;
+    confirm.textContent = '下载全部';
+    scanWarnings.textContent = scanFolders.length ? `已指定 ${scanFolders.length} 个文件夹` : '';
+    summary.textContent = type === 'zimage_base' || scanFolders.length ? '正在查找并校验本地模型，首次检查大文件可能需要一点时间…' : '正在读取下载清单…';
+    if (!dialog.open) dialog.showModal();
+    try {
+      const {plan} = await modelDownloadRequest('/preview', {model_type:type, directory, model_path:modelPathOverride(type), scan_folders:scanFolders});
+      if (!dialog.open || sequence !== downloadPreviewSequence) return;
+      if (scanFolders.length && !Array.isArray(plan.scan_warnings)) {
+        summary.textContent = '当前运行的服务没有检查指定的文件夹。请重启画造 Studio 后再查找模型。';
+        return;
+      }
+      downloadPlan = {...plan, type};
+      if (plan.scan_warnings?.length) scanWarnings.textContent = plan.scan_warnings.join('；');
+      summary.textContent = plan.files.length ? `需下载 ${plan.files.length} 个文件 · 共 ${downloadSize(plan.total)}` : '无需下载。';
+      const reused = plan.reused || [];
+      if (plan.existing) summary.textContent += ` · 保存目录已有 ${plan.existing} 项`;
+      if (reused.length) {
+        const size = reused.reduce((total, file) => total + file.size, 0);
+        reuse.querySelector('summary').textContent = `复用本地 ${reused.length} 项 · ${downloadSize(size)}`;
+        for (const file of reused) {
+          const row = document.createElement('li');
+          row.textContent = `${file.name}：${file.path}`;
+          reuse.querySelector('ul').append(row);
+        }
+        reuse.hidden = false;
+      }
+      document.getElementById('downloadPath').textContent = '保存位置：' + plan.path;
+      for (const file of plan.files) {
+        const row = document.createElement('li');
+        const name = document.createElement('span'), size = document.createElement('span');
+        name.textContent = file.name + (file.replace ? '（替换现有文件）' : '');
+        size.textContent = downloadSize(file.size);
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'btn btn-secondary';
+        button.textContent = '下载';
+        button.setAttribute('aria-label', '下载 ' + file.name);
+        button.onclick = () => startModelDownload(file.name);
+        row.append(name, size, button);
+        fileList.append(row);
+      }
+      confirm.textContent = plan.files.length ? (reused.length ? '复用并下载缺件' : '下载全部') : '使用这个目录';
+      confirm.disabled = false;
+    } catch (error) {
+      if (dialog.open && sequence === downloadPreviewSequence) summary.textContent = '无法读取清单：' + error.message;
+    }
+  }
+
+  function resetDownloadFolder() {
+    localStorage.removeItem('trainer.downloadFolder.' + document.getElementById('modelTypeInput').value);
+    previewModelDownload();
+  }
+
+  async function chooseDownloadFolder() {
+    const buttons = [...document.querySelectorAll('.download-location button:not(#downloadScanSettings)')];
+    const dialog = document.getElementById('downloadDialog');
+    const type = document.getElementById('modelTypeInput').value;
+    const sequence = downloadPreviewSequence;
+    buttons.forEach(button => button.disabled = true);
+    try {
+      const response = await fetch('/api/select_folder');
+      const data = await response.json();
+      if (data.success && data.path && dialog.open && sequence === downloadPreviewSequence && !downloadStarting) {
+        localStorage.setItem('trainer.downloadFolder.' + type, data.path);
+        await previewModelDownload(data.path);
+      }
+    } catch (error) {
+      if (dialog.open) document.getElementById('downloadSummary').textContent = '无法选择目录：' + error.message;
+    } finally {
+      buttons.forEach(button => button.disabled = downloadStarting);
+    }
+  }
+
+  async function startModelDownload(filename) {
+    if (!downloadPlan || downloadStarting) return;
+    const {type, token} = downloadPlan;
+    const originalPath = modelPathOverride(type);
+    const buttons = [...document.querySelectorAll('#downloadFiles button, #downloadConfirm, .download-location button')];
+    const dialog = document.getElementById('downloadDialog');
+    downloadStarting = true;
+    const previous = buttons.map(button => button.disabled);
+    buttons.forEach(button => button.disabled = true);
+    try {
+      await modelDownloadRequest('', {model_type:type, token, filename});
+      pendingDownloads.set(type, originalPath);
+      dialog.close();
+    } catch (error) {
+      document.getElementById('downloadSummary').textContent = '无法开始下载：' + error.message;
+    } finally {
+      downloadStarting = false;
+      buttons.forEach((button, index) => button.disabled = previous[index]);
+      await checkStatus();
+    }
+  }
+
+  async function cancelModelDownload() {
+    if (downloadCancelling) return;
+    const type = document.getElementById('modelTypeInput').value;
+    downloadCancelling = true;
+    document.getElementById('modelCancelDownload').disabled = true;
+    try {
+      await modelDownloadRequest('/cancel', {model_type:type});
+      pendingDownloads.delete(type);
+    } catch (error) {
+      alert('无法终止下载：' + error.message);
+    } finally {
+      downloadCancelling = false;
+      await checkStatus();
+    }
+  }
+
+  function invalidateModelCheck() {
+    ++statusSequence;
+    checkedModelKey = '';
+    modelReady = false;
+    document.getElementById('modelHint').textContent = '等待模型文件检查…';
+    document.getElementById('modelHint').parentElement.dataset.ready = 'false';
+    updateStats();
+  }
+
+  function rememberZimageWeights() {
+    const input = document.getElementById('zimageWeightsInput');
+    input.value = input.value.trim();
+    localStorage.setItem('trainer.zimageWeights', input.value);
+  }
+
+  async function selectModelFolder() {
+    const button = document.getElementById('btnBrowseModelPath');
+    button.disabled = true;
+    try {
+      const response = await fetch('/api/select_folder');
+      const data = await response.json();
+      if (data.success && data.path) {
+        document.getElementById('modelPathInput').value = data.path;
+        rememberModelPath();
+        checkStatus();
+      }
+    } catch (error) {
+      alert('选择模型目录失败：' + error.message);
+    } finally {
+      button.disabled = false;
+    }
+  }
+
+  async function selectZimageWeights() {
+    const button = document.getElementById('btnBrowseZimageWeights');
+    button.disabled = true;
+    try {
+      const response = await fetch('/api/select_zimage_weights');
+      const data = await response.json();
+      if (data.success && data.path) {
+        document.getElementById('zimageWeightsInput').value = data.path;
+        rememberZimageWeights();
+        checkStatus();
+      }
+    } catch (error) {
+      alert('选择模型文件失败：' + error.message);
+    } finally {
+      button.disabled = false;
+    }
+  }
+
+  function rememberModelPath() {
+    localStorage.setItem('trainer.path.' + document.getElementById('modelTypeInput').value, document.getElementById('modelPathInput').value.trim());
+  }
+
+  function modelPathOverride(type) {
+    return localStorage.getItem('trainer.path.' + type) || '';
+  }
+
+  async function selectFluxCheckpoint() {
+    const button = document.getElementById('btnBrowseFluxCheckpoint');
+    button.disabled = true;
+    try {
+      const response = await fetch('/api/select_flux_checkpoint');
+      const data = await response.json();
+      if (data.success && data.path && document.getElementById('modelTypeInput').value === 'flux') {
+        document.getElementById('modelPathInput').value = data.path;
+        rememberModelPath();
+        await checkStatus();
+      }
+    } catch (error) {
+      alert('选择 FLUX.1-dev 权重失败：' + error.message);
+    } finally {
+      button.disabled = document.getElementById('modelPathInput').disabled;
+    }
+  }
+
+  function configureTrainingMode() {
+    document.getElementById('trainingModeSelect').value = trainingMode;
+  }
+  function changeTrainingMode(next) {
+    if (next === trainingMode || isTrainingActive) return;
+    const model = document.getElementById('modelTypeInput');
+    localStorage.setItem('trainer.lastModel.' + trainingMode, model.value);
+    trainingMode = next;
+    localStorage.setItem('trainer.trainingMode', next);
+    const stored = localStorage.getItem('trainer.lastModel.' + next);
+    const requested = removedModelTypes.has(stored) ? 'qwen_image_2' : stored;
+    model.value = Array.from(model.options).some(o => o.value === requested) ? requested : (next === 'standard' ? 'flux2_klein_9b' : 'flux');
+    configureTrainingMode();
+    changeModel();
+    if (scannedTrainingMode !== null) scannedTrainingMode = next;
+    updateStats();
+  }
+  configureTrainingMode();
+
+  let manualLearningRate = null;
+  let previousOptimizerWasProdigy = false;
+  function changeOptimizer() {
+    const isProdigy = ['prodigy', 'prodigy8bit'].includes(document.getElementById('optimizerInput').value);
+    const lr = document.getElementById('lrInput');
+    if (isProdigy && !previousOptimizerWasProdigy) { manualLearningRate = lr.value; lr.value = '1'; }
+    if (!isProdigy && previousOptimizerWasProdigy) lr.value = manualLearningRate || '0.0001';
+    previousOptimizerWasProdigy = isProdigy;
+    document.getElementById('dCoefGroup').style.display = isProdigy ? 'flex' : 'none';
+    lr.title = isProdigy ? 'Prodigy 的学习率倍率，通常为 1；实际学习率由优化器自适应' : '';
+  }
+  function updateWarmupVisibility() { document.getElementById('warmupGroup').style.display = document.getElementById('lrSchedulerInput').value === 'constant_with_warmup' ? 'flex' : 'none'; }
+  function updateFlux2PresetVisibility() {
+    const isFlux2 = document.getElementById('modelTypeInput').value === 'flux2_klein_9b';
+    const isZimage = document.getElementById('modelTypeInput').value === 'zimage_base';
+    document.getElementById('flux2Advanced').style.display = (isFlux2 || trainingMode === 'standard') ? 'block' : 'none';
+    document.getElementById('captionDropoutGroup').style.display = (isFlux2 || trainingMode === 'standard') ? 'flex' : 'none';
+    document.getElementById('professionalSettings').style.display = trainingMode === 'standard' ? 'block' : 'none';
+    document.getElementById('zimageWeightsRow').style.display = isZimage ? 'flex' : 'none';
+    const isFlux = document.getElementById('modelTypeInput').value === 'flux';
+    document.getElementById('modelPathLabel').innerText = isZimage ? 'Z-Image 公共组件目录' : isFlux ? '本地模型目录或权重文件' : '本地完整模型目录';
+    document.getElementById('btnBrowseFluxCheckpoint').hidden = !isFlux;
+  }
+  updateFlux2PresetVisibility();
+  function applyModelDefaults() {
+    const type = document.getElementById('modelTypeInput').value;
+    const profile = modelProfiles[type];
+    const timestep = document.getElementById('timestepInput');
+    timestep.disabled = type === 'qwen_image_2';
+    if (timestep.disabled) timestep.value = 'shift';
+    else if (timestep.value === 'shift') timestep.value = 'weighted';
+    if (!profile) return;
+    if (trainingMode === 'standard') { ['stepsInput','lrInput','rankInput','resolutionInput','saveEveryInput','accumulationInput','timestepInput','captionDropoutInput'].forEach((id,i) => document.getElementById(id).value = [1500,'0.0001','32','768',250,1,type === 'qwen_image_2' ? 'shift' : 'weighted',0][i]); return; }
+    document.getElementById('stepsInput').value = profile.defaults.training_steps;
+    document.getElementById('lrInput').value = profile.defaults.learning_rate;
+    document.getElementById('rankInput').value = profile.defaults.lora_rank;
+    document.getElementById('resolutionInput').value = profile.defaults.resolution;
+    if (document.getElementById('modelTypeInput').value === 'flux2_klein_9b') {
+      ['saveEveryInput','accumulationInput','timestepInput','captionDropoutInput'].forEach((id,i) => document.getElementById(id).value = [profile.defaults.training_steps,1,'weighted',0][i]);
+    }
+  }
+
+  function changeModel() {
+    const type = document.getElementById('modelTypeInput').value;
+    updateFlux2PresetVisibility();
+    localStorage.setItem('trainer.modelType', type);
+    document.getElementById('modelPathInput').value = modelPathOverride(type) || modelProfiles[type]?.path || '';
+    applyModelDefaults();
+    if (trainingMode === 'standard' && ['prodigy', 'prodigy8bit'].includes(document.getElementById('optimizerInput').value)) { previousOptimizerWasProdigy = false; changeOptimizer(); }
+    checkStatus();
+    syncOutputDestination();
+  }
+
+  function syncOutputDestination() {
+    const library = document.getElementById('outputDestination').value === 'library';
+    const input = document.getElementById('outputFolderInput');
+    const previouslyLibrary = input.readOnly;
+    if (library && !previouslyLibrary) outputFolder = input.value;
+    input.readOnly = library;
+    if (library) input.value = libraryRoot ? libraryRoot + '\\' + document.getElementById('modelTypeInput').value.replaceAll(':', '-') : '';
+    else if (previouslyLibrary) input.value = outputFolder;
+    document.getElementById('btnBrowseOutput').hidden = library;
+    document.getElementById('outputNote').textContent = library && !libraryRoot ? '未配置 ComfyUI 模型库。' : '每个 LoRA 的封面取自训练集第一张目标图。';
+    updateStats();
+  }
+
+  function updateModelOptions() {
+    const supported = Object.entries(modelProfiles).filter(([name, p]) => p.supported && !p.hidden && !removedModelTypes.has(name));
+    const signature = JSON.stringify(supported.map(([name, p]) => [name, p.label, p.local_ready]));
+    if (signature === catalogSignature || !supported.length) return;
+    catalogSignature = signature;
+    const select = document.getElementById('modelTypeInput'), previous = select.value;
+    select.replaceChildren();
+    const ready = supported.filter(([, p]) => p.local_ready);
+    if (ready.length) {
+      const list = document.createElement('optgroup');
+      list.label = '本机文件已就绪';
+      list.append(...ready.map(([name,p]) => new Option(p.label, name)));
+      select.append(list);
+    }
+    select.append(...supported.filter(([, p]) => !p.local_ready).map(([name,p]) => new Option(p.label, name)));
+    select.value = supported.some(([name]) => name === previous) ? previous : supported[0][0];
+    return select.value !== previous;
+  }
+
+  // 定时检查硬件与环境状态
+  async function checkStatus() {
+    const modelInput = document.getElementById('modelPathInput');
+    const selectedType = document.getElementById('modelTypeInput').value;
+    const override = modelPathOverride(selectedType);
+    const transformer = selectedType === 'zimage_base' ? document.getElementById('zimageWeightsInput').value.trim() : '';
+    if (document.activeElement === modelInput && modelInput.value.trim() !== (override || modelProfiles[selectedType]?.path || '')) return;
+    if (selectedType === 'zimage_base' && transformer !== (localStorage.getItem('trainer.zimageWeights') || '')) return;
+    const key = JSON.stringify([selectedType, override, transformer]);
+    if (key !== checkedModelKey) invalidateModelCheck();
+    const sequence = ++statusSequence;
+    try {
+      const paths = Object.fromEntries(Object.keys(modelProfiles).filter(name => modelProfiles[name].supported && modelPathOverride(name)).map(name => [name, modelPathOverride(name)]));
+      const query = new URLSearchParams({model_type: selectedType, model_path: override, transformer_path: transformer, model_paths: JSON.stringify(paths)});
+      const res = await fetch('/api/status?' + query);
+      const data = await res.json();
+      if (sequence !== statusSequence || selectedType !== document.getElementById('modelTypeInput').value || override !== modelPathOverride(selectedType)) return;
+      modelProfiles = data.models || {};
+      // Older running servers can still return the previous display label.
+      if (modelProfiles.zimage_base) modelProfiles.zimage_base.label = 'Z-Image Base';
+      if (modelProfiles.qwen_image_2) modelProfiles.qwen_image_2.label = 'Qwen-Image-2.1';
+      if (updateModelOptions()) { changeModel(); return; }
+      const pathInput = document.getElementById('modelPathInput');
+      if (!override && document.activeElement !== pathInput) pathInput.value = data.model_path || '';
+      const hint = document.getElementById('modelHint');
+      const errors = data.model_errors || [];
+      const job = data.model_download || {};
+      if (['ready', 'partial'].includes(job.state) && pendingDownloads.has(selectedType)) {
+        const originalPath = pendingDownloads.get(selectedType);
+        pendingDownloads.delete(selectedType);
+        if (originalPath === override && job.path !== override) {
+          pathInput.value = job.path;
+          rememberModelPath();
+          checkStatus();
+          return;
+        }
+      } else if (['error', 'cancelled'].includes(job.state)) pendingDownloads.delete(selectedType);
+      hint.textContent = errors.length ? errors.slice(0, 8).join('；') : '模型文件检查通过；实际可用性取决于加载结果和显存。';
+      hint.parentElement.dataset.ready = String(!errors.length);
+      checkedModelKey = key;
+      const trainingBusy = isBusyTrainingState(data.training_state);
+      modelReady = Boolean(data.ready) && !trainingBusy;
+      const download = document.getElementById('modelDownload');
+      const downloading = ['running', 'cancelling', 'finalizing'].includes(job.state);
+      canPreviewModel = Boolean(data.can_download) && !trainingBusy && !downloading;
+      document.getElementById('modelScanRun').disabled = !canPreviewModel || modelScanRunning;
+      const cancel = document.getElementById('modelCancelDownload');
+      cancel.hidden = !['running', 'cancelling'].includes(job.state);
+      cancel.style.display = cancel.hidden ? 'none' : '';
+      cancel.disabled = downloadCancelling || job.state === 'cancelling';
+      download.hidden = !data.can_download || (!errors.length && !downloading);
+      download.style.display = download.hidden ? 'none' : '';
+      download.disabled = downloading || trainingBusy;
+      download.textContent = job.state === 'error' ? '重试下载' : '下载缺失文件';
+      if (downloading) {
+        download.textContent = job.state === 'cancelling' ? '正在终止并清理…' : job.state === 'finalizing' ? '正在安装并检查…' : `下载中 ${Math.floor(100 * job.bytes / Math.max(1, job.total))}%`;
+      } else if (errors.length && job.state === 'cancelled') {
+        hint.textContent = '已终止下载，本次下载的文件已清理。';
+      } else if (errors.length && job.state === 'error') {
+        hint.textContent = '下载未完成：' + job.message;
+      } else if (errors.length && job.state === 'partial' && job.path === data.model_path) {
+        hint.textContent = '单个文件已保存，底模仍不完整。' + errors.slice(0, 3).join('；');
+      } else if (errors.length && job.state === 'ready' && job.path !== override) {
+        download.textContent = '使用已下载的底模';
+      }
+      document.getElementById('modelTypeInput').disabled = trainingBusy;
+      document.getElementById('trainingModeSelect').disabled = trainingBusy;
+      document.getElementById('modelPathInput').disabled = trainingBusy;
+      document.getElementById('btnBrowseModelPath').disabled = trainingBusy;
+      document.getElementById('btnBrowseFluxCheckpoint').disabled = trainingBusy;
+      document.getElementById('zimageWeightsInput').disabled = trainingBusy;
+      document.getElementById('btnBrowseZimageWeights').disabled = trainingBusy;
+      const dot = document.getElementById('engineDot');
+      const text = document.getElementById('gpuText');
+
+      if (data.ready) {
+        dot.className = trainingBusy ? 'dot busy' : 'dot online';
+        text.innerText = `${data.gpu_info} · ${data.vram_status}`;
+      } else {
+        dot.className = 'dot offline';
+        text.innerText = data.model_errors?.length ? '所选模型文件未就绪，请检查下方路径' : 'AI-Toolkit 核心组件未就绪';
+      }
+
+      if (!defaultsApplied) {
+        const batchInput = document.getElementById('batchFolderInput');
+        const outputInput = document.getElementById('outputFolderInput');
+        if (!batchInput.value && data.input_dir) batchInput.value = data.input_dir;
+        if (!outputInput.value && data.output_dir) outputInput.value = data.output_dir;
+        outputFolder = outputInput.value;
+        if (selectedType !== 'flux' || trainingMode === 'standard') applyModelDefaults();
+        defaultsApplied = true;
+      }
+      libraryRoot = data.library_dir || '';
+      if (!document.getElementById('outputFolderInput').matches(':focus')) syncOutputDestination();
+      else updateStats();
+
+      if (trainingBusy && !isTrainingActive && !monitorMinimized) {
+        // 如果后端正在训练，自动弹出看板接管状态
+        openMonitor();
+      }
+    } catch {
+      if (sequence !== statusSequence) return;
+      modelReady = false;
+      updateStats();
+      document.getElementById('engineDot').className = 'dot offline';
+      document.getElementById('gpuText').innerText = '本地 Web 调度服务未响应';
+    }
+  }
+
+  setInterval(checkStatus, 3000);
+  checkStatus();
+
+  // 原生文件夹选择器
+  async function selectLocalFolder() {
+    const btn = document.getElementById('btnBrowse');
+    const originalContent = btn.innerHTML;
+    btn.disabled = true;
+    btn.innerHTML = `
+      <svg class="spin" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+        <circle cx="12" cy="12" r="9" stroke-dasharray="28" stroke-linecap="round"></circle>
+      </svg>
+    `;
+
+    try {
+      const res = await fetch('/api/select_folder');
+      const data = await res.json();
+      if (data.success && data.path) {
+        document.getElementById('batchFolderInput').value = data.path;
+        await scanTasks();
+      }
+    } catch (err) {
+      alert('选择文件夹失败: ' + err.message);
+    } finally {
+      btn.disabled = false;
+      btn.innerHTML = originalContent;
+    }
+  }
+
+  // 原生输出文件夹选择器
+  async function selectOutputFolder() {
+    const btn = document.getElementById('btnBrowseOutput');
+    const originalContent = btn.innerHTML;
+    btn.disabled = true;
+    btn.innerHTML = `
+      <svg class="spin" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+        <circle cx="12" cy="12" r="9" stroke-dasharray="28" stroke-linecap="round"></circle>
+      </svg>
+    `;
+
+    try {
+      const res = await fetch('/api/select_folder');
+      const data = await res.json();
+      if (data.success && data.path) {
+        document.getElementById('outputFolderInput').value = data.path;
+        outputFolder = data.path;
+      }
+    } catch (err) {
+      alert('选择保存路径失败: ' + err.message);
+    } finally {
+      btn.disabled = false;
+      btn.innerHTML = originalContent;
+    }
+  }
+
+  // 一键调起资源管理器打开输出文件夹
+  async function openOutputFolder(preferBatch = true) {
+    const path = preferBatch ? monitorState?.batch_dir : document.getElementById('outputFolderInput').value.trim();
+    try {
+      if (!path) throw new Error(preferBatch ? '本次训练的输出目录尚未就绪' : '请先选择输出路径');
+      await postMonitorAction('/api/open_folder', preferBatch ? {batch: true} : {path});
+    } catch (e) {
+      alert('无法打开输出目录：' + e.message + (path ? '\n\n目录：' + path : ''));
+    }
+  }
+
+  // 扫描任务库
+  async function scanTasks(scope = 'children') {
+    const folder = document.getElementById('batchFolderInput').value;
+    const scanMode = trainingMode;
+    const mode = 'auto';
+
+    const listEl = document.getElementById('taskList');
+    listEl.innerHTML = '<div style="text-align: center; padding: 50px; color: var(--text-muted); font-size: 14px;">正在扫描任务目录并解析图片标签...</div>';
+
+    try {
+      const res = await fetch('/api/scan', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ folder, mode, scope })
+      });
+      const data = await res.json();
+
+      if (!data.success) {
+        alert('扫描失败: ' + data.error);
+        return;
+      }
+
+      if (scanMode !== trainingMode) { alert('训练模式已改变，请重新扫描。'); return; }
+      document.getElementById('batchFolderInput').value = data.folder;
+      scannedTrainingMode = scanMode;
+      tasksData = data.tasks;
+      renderTasks();
+    } catch (err) {
+      alert('扫描请求失败: ' + err.message);
+    }
+  }
+
+  // 渲染任务卡片流
+  function renderTasks() {
+    const listEl = document.getElementById('taskList');
+    listEl.innerHTML = '';
+
+    if (tasksData.length === 0) {
+      listEl.innerHTML = `
+        <div style="text-align: center; padding: 70px 20px; background: var(--card-bg); border-radius: 14px; border: 1px dashed var(--card-border);">
+          <div style="font-size: 16px; font-weight: 600; margin-bottom: 8px;">未找到有效训练任务</div>
+          <p style="font-size: 13px; color: var(--text-muted);">请检查所选文件夹，并选择扫描任务库或扫描当前文件夹。</p>
+        </div>
+      `;
+      updateStats();
+      return;
+    }
+
+    tasksData.forEach((task, tIndex) => {
+      const card = document.createElement('div');
+      card.className = 'task-card';
+
+      const n = task.num_images;
+      const gridClass = `grid-${Math.min(n, 4)}`;
+
+      let imagesHtml = '';
+      task.images.forEach((img, iIndex) => {
+        const thumbUrl = `/api/thumbnail?path=${encodeURIComponent(img.path)}`;
+        imagesHtml += `
+          <div class="image-item">
+            <div class="thumb-wrap">
+              <img src="${thumbUrl}" alt="目标图 ${img.index}" loading="lazy">
+              ${(img.control_paths || (img.control_path ? [img.control_path] : [])).map((path, i) => `<img src="/api/thumbnail?path=${encodeURIComponent(path)}" alt="参考图 ${i + 1}" loading="lazy" title="参考图 ${i + 1}">`).join('')}
+            </div>
+            <div class="caption-box">
+              <label>${task.task_type === 'image_edit' ? '首图：目标效果图 / 后续：输入参考图 · 第' : '图'} ${img.index} 训练标签 (${escapeHtml(img.filename)})</label>
+              <textarea onchange="updateImageCaption(${tIndex}, ${iIndex}, this.value)" placeholder="输入该图片的特定描述词">${escapeHtml(img.caption)}</textarea>
+            </div>
+          </div>
+        `;
+      });
+
+      card.innerHTML = `
+        <div class="card-header">
+          <div class="card-header-left">
+            <input type="checkbox" id="chk_${tIndex}" ${task.selected ? 'checked' : ''} onchange="toggleTaskSelect(${tIndex}, this.checked)" style="width: 18px; height: 18px; accent-color: var(--accent); cursor: pointer;">
+            <span class="card-title">${escapeHtml(task.task_name)}</span>
+            <span class="badge-count">${task.task_type === 'image_edit' ? '编辑配对' : '训练图片'} ${n} ${task.task_type === 'image_edit' ? '对' : '张'}</span>
+            <span id="taskTrigger_${tIndex}" class="badge-count" ${task.trigger ? '' : 'hidden'}>${task.trigger ? `触发词：${escapeHtml(task.trigger)}` : ''}</span>
+          </div>
+          <div class="task-header-actions"><span class="task-folder" title="${escapeHtml(task.folder_path)}">${escapeHtml(task.folder_path)}</span><button type="button" class="btn btn-secondary task-collapse-btn" aria-expanded="true" aria-controls="taskImages_${tIndex}" onclick="setTaskCollapsed(${tIndex}, this.getAttribute('aria-expanded') === 'true')">折叠</button></div>
+        </div>
+
+        <div id="taskImages_${tIndex}" class="images-grid ${gridClass}">
+          ${imagesHtml}
+        </div>
+      `;
+
+      listEl.appendChild(card);
+    });
+
+    updateStats();
+  }
+
+  function setTaskCollapsed(index, collapsed) {
+    const content = document.getElementById('taskImages_' + index);
+    if (!content) return;
+    const card = content.closest('.task-card');
+    const button = card.querySelector('.task-collapse-btn');
+    content.hidden = collapsed;
+    card.classList.toggle('is-collapsed', collapsed);
+    button.setAttribute('aria-expanded', String(!collapsed));
+    button.textContent = collapsed ? '展开' : '折叠';
+  }
+
+  function setAllTasksCollapsed(collapsed) {
+    tasksData.forEach((_, index) => setTaskCollapsed(index, collapsed));
+  }
+
+  function updateImageCaption(tIndex, iIndex, val) {
+    const task = tasksData[tIndex];
+    if (!task?.images[iIndex]) return;
+    task.images[iIndex].caption = val;
+    const tags = task.images.map(img => (img.caption || '').trim().split(/[,，\r\n]/, 1)[0].trim());
+    const first = tags[0];
+    task.trigger = /^(?:[a-z]{2,12}\d{2,}|w3dg3ev|[a-z0-9]+[_-][a-z0-9_-]{1,48})$/i.test(first) && tags.every(tag => tag.toLowerCase() === first.toLowerCase()) ? first : '';
+    const badge = document.getElementById('taskTrigger_' + tIndex);
+    badge.hidden = !task.trigger;
+    badge.textContent = task.trigger ? '触发词：' + task.trigger : '';
+  }
+
+  function toggleTaskSelect(tIndex, isChecked) {
+    if (tasksData[tIndex]) {
+      tasksData[tIndex].selected = isChecked;
+      updateStats();
+    }
+  }
+
+  function toggleSelectAll(selectAll) {
+    tasksData.forEach(t => t.selected = selectAll);
+    document.querySelectorAll('.task-card input[type="checkbox"]').forEach(c => c.checked = selectAll);
+    updateStats();
+  }
+
+  function updateStats() {
+    const totalTasks = tasksData.length;
+    let totalImages = 0;
+    let selectedCount = 0;
+
+    tasksData.forEach(t => {
+      totalImages += t.num_images;
+      if (t.selected) selectedCount++;
+    });
+
+    document.getElementById('totalTasksCount').innerText = totalTasks;
+    document.getElementById('totalImagesCount').innerText = totalImages;
+    document.getElementById('selectedTasksCount').innerText = selectedCount;
+    document.getElementById('footerSelectedCount').innerText = selectedCount;
+
+    const library = document.getElementById('outputDestination').value === 'library';
+    document.getElementById('btnLaunch').disabled = (selectedCount === 0 || scannedTrainingMode !== trainingMode || !modelReady || (library && !libraryRoot));
+  }
+
+  // 启动训练流程
+  async function startBatchTraining() {
+    const selectedTasks = tasksData.filter(t => t.selected);
+    if (scannedTrainingMode !== trainingMode) { alert('请先按当前训练模式重新扫描任务。'); return; }
+    if (selectedTasks.length === 0) {
+      alert('请先勾选至少一组训练任务！');
+      return;
+    }
+
+    const steps = parseInt(document.getElementById('stepsInput').value) || 300;
+    const lr = parseFloat(document.getElementById('lrInput').value) || 0.00025;
+    const rank = parseInt(document.getElementById('rankInput').value) || 16;
+    const resolution = parseInt(document.getElementById('resolutionInput').value) || 768;
+    const saveDir = document.getElementById('outputFolderInput').value.trim();
+
+    try {
+      const res = await fetch('/api/train/start', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          tasks: selectedTasks,
+          training_mode: trainingMode,
+          model_type: document.getElementById('modelTypeInput').value,
+          model_path: modelPathOverride(document.getElementById('modelTypeInput').value),
+          transformer_path: document.getElementById('modelTypeInput').value === 'zimage_base' ? document.getElementById('zimageWeightsInput').value.trim() : '',
+          training_steps: steps,
+          learning_rate: lr,
+          lora_rank: rank,
+          resolution: resolution,
+          ...((trainingMode === 'standard' || document.getElementById('modelTypeInput').value === 'flux2_klein_9b') ? {
+            save_every: Number(document.getElementById('saveEveryInput').value),
+            gradient_accumulation_steps: Number(document.getElementById('accumulationInput').value),
+            timestep_type: document.getElementById('timestepInput').value,
+            caption_dropout_rate: (trainingMode === 'standard' || document.getElementById('modelTypeInput').value === 'flux2_klein_9b') ? Number(document.getElementById('captionDropoutInput').value) : 0
+          } : {}),
+          ...(trainingMode === 'standard' ? {
+            optimizer: document.getElementById('optimizerInput').value,
+            d_coef: Number(document.getElementById('dCoefInput').value),
+            lr_scheduler: document.getElementById('lrSchedulerInput').value,
+            warmup_steps: document.getElementById('lrSchedulerInput').value === 'constant_with_warmup' ? Number(document.getElementById('warmupInput').value) : 0,
+            weight_decay: Number(document.getElementById('weightDecayInput').value),
+            batch_size: Number(document.getElementById('batchSizeInput').value),
+            max_grad_norm: Number(document.getElementById('maxGradNormInput').value),
+            gradient_checkpointing: document.getElementById('gradientCheckpointInput').value === 'true',
+            cache_latents_to_disk: document.getElementById('cacheLatentsInput').value === 'true'
+          } : {}),
+          save_dir: saveDir,
+          output_destination: document.getElementById('outputDestination').value
+        })
+      });
+
+      const data = await res.json();
+      if (!data.success) {
+        alert('启动训练失败: ' + data.message);
+        return;
+      }
+
+      exportedCount = 0;
+      openMonitor();
+
+    } catch (err) {
+      alert('请求服务端异常: ' + err.message);
+    }
+  }
+
+  // 打开训练看板
+  function openMonitor() {
+    if (!isTrainingActive) monitorState = null;
+    isTrainingActive = true;
+    monitorMinimized = false;
+    const overlay = document.getElementById('monitorOverlay');
+    overlay.style.display = 'flex';
+    document.getElementById('miniMonitor').style.display = 'none';
+
+    document.getElementById('btnStopTraining').style.display = 'inline-flex';
+    document.getElementById('btnCloseMonitor').style.display = 'none';
+    document.getElementById('monitorPulse').style.display = 'inline-block';
+    document.getElementById('monitorMainTitle').innerText = '正在进行独立训练...';
+    updateMonitorActions(monitorState);
+
+    if (pollTimer) clearInterval(pollTimer);
+    pollTimer = setInterval(pollTrainingStatus, 1000);
+    pollTrainingStatus();
+  }
+
+  // 收起看板返回任务列表，训练在后台继续进行
+  function minimizeMonitor() {
+    monitorMinimized = true;
+    document.getElementById('monitorOverlay').style.display = 'none';
+    document.getElementById('miniMonitor').style.display = 'inline-flex';
+  }
+
+  // 关闭训练看板
+  function closeMonitor() {
+    isTrainingActive = false;
+    monitorMinimized = false;
+    if (pollTimer) clearInterval(pollTimer);
+    document.getElementById('monitorOverlay').style.display = 'none';
+    document.getElementById('miniMonitor').style.display = 'none';
+    // 训练结束会归档已用训练集，关闭看板时重扫 input 避免残留旧任务卡片
+    scanTasks();
+  }
+
+  // 更新收起状态下的悬浮按钮文案
+  function updateMiniMonitor(st) {
+    const dot = document.getElementById('miniMonitorDot');
+    const text = document.getElementById('miniMonitorText');
+    if (st.state === 'training') {
+      dot.className = 'dot busy';
+      text.innerText = st.step > 0 ? `训练中 ${st.percent}%` : '模型加载中';
+    } else if (st.state === 'paused' || st.state === 'stopping') {
+      dot.className = 'dot offline';
+      text.innerText = st.state === 'paused' ? `已暂停 ${st.percent}% · 查看` : '正在中止…';
+    } else if (st.state === 'completed') {
+      dot.className = 'dot online';
+      text.innerText = '训练完成 · 查看结果';
+    } else if (st.state === 'stopped') {
+      dot.className = 'dot offline';
+      text.innerText = '训练已中止 · 查看';
+    } else if (st.state === 'error') {
+      dot.className = 'dot offline';
+      text.innerText = '训练异常 · 查看';
+    }
+  }
+
+  // 轮询训练进度与日志
+  let monitorState = null;
+  let monitorActionPending = false;
+  let monitorRequestId = 0;
+
+  function isBusyTrainingState(state) {
+    return ['training', 'paused', 'stopping'].includes(state);
+  }
+
+  function updateMonitorActions(st) {
+    const pause = document.getElementById('btnPauseTraining');
+    const stop = document.getElementById('btnStopTraining');
+    const paused = st?.state === 'paused';
+    const active = !st || isBusyTrainingState(st.state);
+    pause.style.display = active ? 'inline-flex' : 'none';
+    pause.textContent = paused ? '继续训练' : '暂停训练';
+    pause.disabled = monitorActionPending || (!paused && !st?.can_pause);
+    stop.disabled = monitorActionPending || !active || !st || st.state === 'stopping';
+    const remaining = document.getElementById('btnStopRemainingTraining');
+    remaining.disabled = stop.disabled || !!st?.stop_remaining || st.queue_total <= Math.max(1, st.queue_current);
+    document.getElementById('btnOpenBatch').disabled = !st?.batch_dir;
+  }
+
+  async function postMonitorAction(url, body = {}) {
+    const res = await fetch(url, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)});
+    const data = await res.json();
+    if (!res.ok || !data.success) throw new Error(data.error || data.message || '请求失败');
+    return data;
+  }
+
+  async function toggleTrainingPause() {
+    if (monitorActionPending || (!monitorState?.can_pause && monitorState?.state !== 'paused')) return;
+    const resume = monitorState.state === 'paused';
+    monitorActionPending = true;
+    updateMonitorActions(monitorState);
+    try {
+      await postMonitorAction(resume ? '/api/train/resume' : '/api/train/pause');
+    } catch (e) {
+      alert((resume ? '继续训练失败：' : '暂停训练失败：') + e.message);
+    } finally {
+      monitorActionPending = false;
+      await pollTrainingStatus();
+      updateMonitorActions(monitorState);
+    }
+  }
+
+  async function pollTrainingStatus() {
+    const requestId = ++monitorRequestId;
+    try {
+      const res = await fetch('/api/train/status');
+      const json = await res.json();
+      if (!json.success || requestId !== monitorRequestId) return;
+
+      const st = monitorState = json.data;
+      updateMonitorActions(st);
+      if (st.completed_files?.length > exportedCount && window.parent !== window) {
+        exportedCount = st.completed_files.length;
+        window.parent.postMessage({type:'trainer-loRA-exported'}, window.location.origin);
+      }
+      updateMiniMonitor(st);
+
+      // 更新队列状态与任务名
+      document.getElementById('monitorQueueBadge').innerText = `队列进度: [${st.queue_current} / ${st.queue_total}]`;
+      document.getElementById('metricTaskName').innerText = st.current_task_name || '准备环境中...';
+      
+      // 步数与进度显示
+      if (st.step === 0) {
+        document.getElementById('metricSteps').innerText = `0 / ${st.total_steps}`;
+        document.getElementById('metricSpeed').innerText = st.speed || '模型加载与显存量化中...';
+        document.getElementById('progressBar').style.width = '0%';
+        document.getElementById('progressPercent').innerText = '0%';
+        document.getElementById('progressTitle').innerText = `当前状态: 正在加载与量化模型 (${st.current_task_name || ''})`;
+      } else {
+        document.getElementById('metricSteps').innerText = `${st.step} / ${st.total_steps}`;
+        let speedText = '--';
+        if (st.speed || st.eta) {
+          speedText = `${st.speed || '--'}\n剩余 ${st.eta || '--'}`;
+        }
+        document.getElementById('metricSpeed').innerText = speedText;
+        const pct = Math.min(100, Math.max(0, st.percent));
+        document.getElementById('progressBar').style.width = pct + '%';
+        document.getElementById('progressPercent').innerText = pct + '%';
+        document.getElementById('progressTitle').innerText = `当前训练进度: ${st.current_task_name || ''}`;
+      }
+
+      document.getElementById('metricLoss').innerText = st.loss > 0 ? st.loss.toFixed(4) : '--';
+
+      // 更新终端日志
+      const logBox = document.getElementById('consoleLog');
+      if (st.logs && st.logs.length > 0) {
+        logBox.innerHTML = st.logs.map(line => {
+          let cls = '';
+          if (line.includes('训练成功') || line.includes('执行完毕')) cls = 'log-success';
+          else if (line.includes('错误') || line.includes('异常') || line.includes('fail')) cls = 'log-error';
+          else if (line.includes('开始训练') || line.includes('加载')) cls = 'log-highlight';
+          return `<div class="${cls}">${escapeHtml(line)}</div>`;
+        }).join('');
+        logBox.scrollTop = logBox.scrollHeight;
+      }
+
+      // 状态判断
+      if (st.state === 'completed') {
+        document.getElementById('monitorPulse').style.display = 'none';
+        document.getElementById('monitorMainTitle').innerText = '全部训练任务圆满完成！';
+        document.getElementById('consoleStatusText').innerText = '训练已完成';
+        document.getElementById('btnStopTraining').style.display = 'none';
+        document.getElementById('btnCloseMonitor').style.display = 'inline-flex';
+        clearInterval(pollTimer);
+      } else if (st.state === 'stopped') {
+        document.getElementById('monitorPulse').style.display = 'none';
+        document.getElementById('monitorMainTitle').innerText = '训练已中止';
+        document.getElementById('consoleStatusText').innerText = '已停止';
+        document.getElementById('btnStopTraining').style.display = 'none';
+        document.getElementById('btnCloseMonitor').style.display = 'inline-flex';
+        clearInterval(pollTimer);
+      } else if (st.state === 'error') {
+        document.getElementById('monitorPulse').style.display = 'none';
+        document.getElementById('monitorMainTitle').innerText = '训练过程发生异常';
+        document.getElementById('consoleStatusText').innerText = '异常终止: ' + (st.error_msg || '');
+        document.getElementById('btnStopTraining').style.display = 'none';
+        document.getElementById('btnCloseMonitor').style.display = 'inline-flex';
+        clearInterval(pollTimer);
+      } else if (st.state === 'paused' || st.state === 'stopping') {
+        const status = st.state === 'paused' ? '训练已暂停' : '正在中止训练…';
+        document.getElementById('monitorPulse').style.display = 'none';
+        document.getElementById('monitorMainTitle').innerText = status;
+        document.getElementById('consoleStatusText').innerText = status;
+        document.getElementById('metricSpeed').innerText = status;
+        document.getElementById('progressTitle').innerText = status;
+      } else {
+        // 新一轮训练开始后必须复位上一轮遗留的停止/完成状态
+        document.getElementById('monitorPulse').style.display = 'inline-block';
+        document.getElementById('monitorMainTitle').innerText = '正在进行独立训练...';
+        document.getElementById('consoleStatusText').innerText = '正在执行...';
+        document.getElementById('btnStopTraining').style.display = 'inline-flex';
+        document.getElementById('btnCloseMonitor').style.display = 'none';
+      }
+
+    } catch (e) {
+      console.error(e);
+    }
+  }
+
+  async function stopRemainingTraining() {
+    monitorActionPending = true;
+    updateMonitorActions(monitorState);
+    try { await postMonitorAction('/api/train/stop-remaining'); await pollTrainingStatus(); }
+    catch (error) { alert(error.message); }
+    finally { monitorActionPending = false; updateMonitorActions(monitorState); }
+  }
+
+  // 强行中止训练
+  async function stopTraining() {
+    if (!confirm('确定要强行中止当前正在运行的训练任务吗？已训练好的模型将保留。')) {
+      return;
+    }
+
+    try {
+      const data = await postMonitorAction('/api/train/stop');
+      alert(data.message || '已发送中止指令');
+    } catch (err) {
+      alert('中止失败: ' + err.message);
+    }
+  }
+
+  function escapeHtml(str) {
+    if (!str) return '';
+    return str.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#039;");
+  }
+
+  // 页面加载完成自动扫描一次
+  window.addEventListener('DOMContentLoaded', () => {
+    scanTasks();
+  });
+</script>
+
+<script>(function(){function syncWorkspaceTheme(){try{const theme=window.parent!==window&&window.parent.document.body.dataset.theme;document.body.dataset.workspaceTheme=theme||'light'}catch(e){document.body.dataset.workspaceTheme='light'}}syncWorkspaceTheme();try{if(window.parent!==window)new MutationObserver(syncWorkspaceTheme).observe(window.parent.document.body,{attributes:true,attributeFilter:['data-theme']})}catch(e){}})();</script></body>
+</html>

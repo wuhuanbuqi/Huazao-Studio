@@ -1,0 +1,4 @@
+Official source: https://github.com/QwenLM/Qwen-Image-2.1
+Commit: ab96caa944157ca28a4f36b695c3047549f48f98
+Files copied without modification from prompt_rewrite/prompts.
+See LICENSE for terms.

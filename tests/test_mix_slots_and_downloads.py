@@ -1,0 +1,201 @@
+import hashlib
+import io
+import tempfile
+import threading
+import time
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+import comfy_generation as comfy
+import mix_history
+import model_downloads
+
+
+class MixSlotTests(unittest.TestCase):
+    def setUp(self):
+        self.pool = ['A', 'B', 'C', 'D']
+        self.mix = dict(pool=self.pool, count=3, mode='auto', prompt={'mode': 'off', 'variation': 3})
+        self.data = dict(model='flux', mix=self.mix)
+        catalog = patch.object(comfy, 'list_loras', return_value=[
+            dict(id=name, mix_model='flux', mix_role='pool') for name in self.pool])
+        catalog.start()
+        self.addCleanup(catalog.stop)
+
+    def test_pin_any_position_without_duplicate_draws(self):
+        for index in range(3):
+            slots = [None] * 3
+            slots[index] = 'B'
+            self.mix['slots'] = slots
+            plan = comfy._prepare_mix(self.data)
+            for _ in range(8):
+                names = [item['id'] for item in comfy._mix_image(self.data, plan)['loras']]
+                self.assertEqual(names[index], 'B')
+                self.assertEqual(len(set(names)), 3)
+
+    def test_history_and_legacy_defaults(self):
+        self.assertEqual(comfy._prepare_mix(self.data)[-1], [None] * 3)
+        self.mix['slots'] = [None, 'D', None]
+        with tempfile.TemporaryDirectory() as folder, patch.object(mix_history, 'HISTORY', Path(folder) / 'mix.json'):
+            mix_history.save(dict(self.data, enabled=True))
+            self.assertEqual(mix_history.records()[0]['mix']['slots'], self.mix['slots'])
+        for invalid in (['B', 'B', None], ['not-in-pool', None, None], [None]):
+            self.mix['slots'] = invalid
+            with self.assertRaises(ValueError):
+                comfy._prepare_mix(self.data)
+
+
+class ModelDownloadTests(unittest.TestCase):
+    def test_configured_scan_finds_verified_file_in_nested_directory(self):
+        contents = b'expected'
+        checksum = hashlib.sha256(contents).hexdigest()
+        with tempfile.TemporaryDirectory() as folder:
+            base = Path(folder).resolve()
+            root = base / 'save'
+            root.mkdir()
+            scan = base / 'model library'
+            wrong = scan / 'config.json'
+            correct = scan / 'archive' / 'model' / 'config.json'
+            correct.parent.mkdir(parents=True)
+            wrong.write_bytes(b'incorrec')
+            correct.write_bytes(contents)
+            catalog = [('https://example.invalid', root / 'vae' / 'config.json', len(contents), checksum)]
+            with patch.object(model_downloads, '_files', return_value=catalog):
+                initial = model_downloads.preview('flux', base, str(root))
+                self.assertEqual(len(initial['files']), 1)
+                plan = model_downloads.preview('flux', base, str(root), scan_folders=[str(scan), str(base / 'offline')])
+                self.assertFalse(plan['files'])
+                self.assertEqual(plan['reused'][0]['path'], str(correct))
+                self.assertIn('offline', plan['scan_warnings'][0])
+                self.assertEqual(list(root.iterdir()), [])
+                with self.assertRaises(ValueError):
+                    model_downloads.preview('flux', base, str(root), scan_folders=['relative'])
+
+    def test_zimage_reuses_verified_single_file_not_same_size_impostor(self):
+        def sha(value):
+            return hashlib.sha256(value).hexdigest()
+
+        with tempfile.TemporaryDirectory() as folder:
+            base = Path(folder).resolve()
+            source = base / 'comfy'
+            source.mkdir()
+            local = source / 'z_image_base_bf16.safetensors'
+            local.write_bytes(b'turbo')
+            root = base / 'target'
+            root.mkdir()
+            records = [dict(Path='transformer/' + name, Type='blob', Sha256=sha(data), Size=len(data))
+                       for name, data in [('diffusion_pytorch_model-1.safetensors', b'part1'),
+                                          ('diffusion_pytorch_model.safetensors.index.json', b'index'),
+                                          ('config.json', b'config')]]
+            packed = ('diffusion_pytorch_model.safetensors', local.name, 5, sha(b'base!'), {sha(b'part1')})
+            with patch.object(model_downloads, '_catalog', return_value=records), \
+                    patch.object(model_downloads, '_ZIMAGE_PACKED', {'transformer': packed}), \
+                    patch.object(model_downloads, '_zimage_sources', return_value=[source]), \
+                    patch.object(model_downloads, 'urlopen', return_value=io.BytesIO(b'config')), \
+                    patch.object(model_downloads, 'validate_model', return_value=[]):
+                rejected = model_downloads.preview('zimage_base', base, str(root))
+                self.assertEqual(len(rejected['files']), 3)
+                self.assertFalse(rejected['reused'])
+                local.write_bytes(b'base!')
+                plan = model_downloads.preview('zimage_base', base, str(root))
+                self.assertEqual([item['name'] for item in plan['files']], ['transformer/config.json'])
+                self.assertEqual(plan['reused'][0]['path'], str(local))
+                self.assertEqual(list(root.iterdir()), [])
+                model_downloads.start('zimage_base', base, plan['token'])
+                end = time.monotonic() + 3
+                while model_downloads.status('zimage_base')['state'] in ('running', 'finalizing') and time.monotonic() < end:
+                    time.sleep(.01)
+                self.assertEqual(model_downloads.status('zimage_base')['state'], 'ready')
+                self.assertEqual((root / 'transformer' / packed[0]).read_bytes(), local.read_bytes())
+
+    def test_custom_destination_and_individual_download(self):
+        data = b'fixture'
+        digest = hashlib.sha256(data).hexdigest()
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder).resolve() / 'chosen model folder'
+            root.mkdir()
+            records = [dict(Path=name, Type='blob', Sha256=digest, Size=len(data))
+                       for name in ('model_index.json', 'vae/config.json')]
+            with patch.object(model_downloads, '_catalog', return_value=records), \
+                    patch.object(model_downloads, 'urlopen', side_effect=lambda *a, **kw: io.BytesIO(data)), \
+                    patch.object(model_downloads, 'validate_model', return_value=['missing VAE']):
+                plan = model_downloads.preview('zimage_base', folder, str(root))
+                self.assertEqual(plan['path'], str(root))
+                with self.assertRaises(ValueError):
+                    model_downloads.start('zimage_base', folder, plan['token'], '../unlisted.json')
+                job = model_downloads.start('zimage_base', folder, plan['token'], 'model_index.json')
+                self.assertEqual(job['total'], len(data))
+                end = time.monotonic() + 3
+                while model_downloads.status('zimage_base')['state'] in ('running', 'finalizing') and time.monotonic() < end:
+                    time.sleep(.01)
+                self.assertEqual(model_downloads.status('zimage_base')['state'], 'partial')
+                self.assertEqual((root / 'model_index.json').read_bytes(), data)
+                self.assertFalse((root / 'vae').exists())
+                self.assertEqual([item['name'] for item in model_downloads.preview('zimage_base', folder, str(root))['files']],
+                                 ['vae/config.json'])
+
+    def test_preview_and_cancel_preserve_existing_files(self):
+        data = b'fixture'
+        digest = hashlib.sha256(data).hexdigest()
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder).resolve() / 'models' / 'downloads' / 'flux'
+            root.mkdir(parents=True)
+            existing = root / 'existing.json'
+            existing.write_bytes(data)
+            waiting = threading.Event()
+
+            def fake_download(url, target, size, checksum, progress, cancelled):
+                if target.name == 'second.json':
+                    waiting.set()
+                    end = time.monotonic() + 3
+                    while not cancelled() and time.monotonic() < end:
+                        time.sleep(.01)
+                    if cancelled():
+                        raise model_downloads.DownloadCancelled
+                    raise RuntimeError('test timed out')
+                target.write_bytes(data)
+                progress(size)
+
+            catalog = [('https://example.invalid', root / name, len(data), digest)
+                       for name in ('existing.json', 'first.json', 'second.json')]
+            with patch.object(model_downloads, '_files', return_value=catalog), patch.object(model_downloads, '_download', side_effect=fake_download):
+                with self.assertRaises(ValueError):
+                    model_downloads.start('flux', folder)
+                plan = model_downloads.preview('flux', folder)
+                self.assertEqual([file['name'] for file in plan['files']], ['first.json', 'second.json'])
+                self.assertEqual(plan['total'], 2 * len(data))
+                self.assertEqual(list(root.iterdir()), [existing])
+                model_downloads.start('flux', folder, plan['token'])
+                self.assertTrue(waiting.wait(3))
+                model_downloads.cancel('flux')
+                end = time.monotonic() + 3
+                while model_downloads.status('flux')['state'] == 'cancelling' and time.monotonic() < end:
+                    time.sleep(.01)
+                self.assertEqual(model_downloads.status('flux')['state'], 'cancelled')
+                self.assertEqual(list(root.iterdir()), [existing])
+                self.assertEqual(existing.read_bytes(), data)
+                self.assertEqual(list(root.parent.iterdir()), [root])
+
+    def test_preset_rejects_arbitrary_repo_or_target_path(self):
+        with self.assertRaises(ValueError):
+            model_downloads.start('../other', '.')
+        record = dict(Path='transformer/../../file.json', Type='blob', Sha256='0'*64, Size=1)
+        with patch.object(model_downloads, '_catalog', return_value=[record]):
+            with self.assertRaises(ValueError):
+                list(model_downloads._files('flux', Path.cwd()))
+
+    def test_download_checks_hash_before_publishing(self):
+        data = b'fixture'
+        digest = hashlib.sha256(data).hexdigest()
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            target = root / 'model.json'
+            target.write_bytes(b'old')
+            with patch.object(model_downloads, 'urlopen', return_value=io.BytesIO(data)):
+                with self.assertRaises(ValueError):
+                    model_downloads._download('https://example.invalid', target, len(data), '0'*64, lambda _: None)
+            self.assertEqual(target.read_bytes(), b'old')
+            self.assertEqual(list(root.iterdir()), [target])
+            with patch.object(model_downloads, 'urlopen', return_value=io.BytesIO(data)):
+                model_downloads._download('https://example.invalid', target, len(data), digest, lambda _: None)
+            self.assertEqual(target.read_bytes(), data)

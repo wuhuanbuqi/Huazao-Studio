@@ -1,0 +1,16 @@
+{
+  "load": {"class_type": "LoadImage", "inputs": {"image": "input.png"}},
+  "dit": {"class_type": "SeedVR2LoadDiTModel", "inputs": {"model": "seedvr2_ema_3b_fp8_e4m3fn.safetensors", "device": "cuda:0", "blocks_to_swap": 36, "swap_io_components": false, "offload_device": "cpu", "cache_model": false, "attention_mode": "sdpa"}},
+  "vae": {"class_type": "SeedVR2LoadVAEModel", "inputs": {"model": "ema_vae_fp16.safetensors", "device": "cuda:0", "encode_tiled": false, "encode_tile_size": 256, "encode_tile_overlap": 32, "decode_tiled": false, "decode_tile_size": 256, "decode_tile_overlap": 32, "tile_debug": "false", "offload_device": "none", "cache_model": false}},
+  "canvas": {"class_type": "ImageResize+", "inputs": {"image": ["load", 0], "width": 2048, "height": 1152, "interpolation": "lanczos", "method": "stretch", "condition": "always", "multiple_of": 8}},
+  "tile_size": {"class_type": "TTP_Tile_image_size", "inputs": {"image": ["canvas", 0], "width_factor": 3, "height_factor": 3, "overlap_rate": 0.1}},
+  "tiles": {"class_type": "TTP_Image_Tile_Batch", "inputs": {"image": ["canvas", 0], "tile_width": ["tile_size", 0], "tile_height": ["tile_size", 1]}},
+  "reduce_tiles": {"class_type": "ImageScaleBy", "inputs": {"image": ["tiles", 0], "upscale_method": "lanczos", "scale_by": 0.25}},
+  "seedvr2": {"class_type": "SeedVR2VideoUpscaler", "inputs": {"image": ["reduce_tiles", 0], "dit": ["dit", 0], "vae": ["vae", 0], "seed": 2794489657, "resolution": 1024, "max_resolution": 0, "batch_size": 1, "uniform_batch_size": false, "color_correction": "wavelet", "temporal_overlap": 0, "prepend_frames": 0, "input_noise_scale": 0, "latent_noise_scale": 0, "offload_device": "cpu", "enable_debug": false}},
+  "tile_dimensions": {"class_type": "GetImageSize+", "inputs": {"image": ["tiles", 0]}},
+  "fit_tiles": {"class_type": "ImageResize+", "inputs": {"image": ["seedvr2", 0], "width": ["tile_dimensions", 0], "height": ["tile_dimensions", 1], "interpolation": "lanczos", "method": "stretch", "condition": "always", "multiple_of": 0}},
+  "assemble": {"class_type": "TTP_Image_Assy", "inputs": {"tiles": ["fit_tiles", 0], "positions": ["tiles", 1], "original_size": ["tiles", 2], "grid_size": ["tiles", 3], "padding": 64}},
+  "normalize": {"class_type": "Image Rotate", "inputs": {"images": ["assemble", 0], "mode": "transpose", "rotation": 0, "sampler": "nearest"}},
+  "final_size": {"class_type": "ImageScale", "inputs": {"image": ["normalize", 0], "width": 2048, "height": 1152, "upscale_method": "lanczos", "crop": "disabled"}},
+  "save": {"class_type": "SaveImage", "inputs": {"images": ["final_size", 0], "filename_prefix": "画造/放大"}}
+}

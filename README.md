@@ -160,6 +160,7 @@ Huazao-Studio/
 ## 🙏 致谢（Acknowledgements）
 
 - 特别感谢开源社区大佬 **[shootthesound/comfyUI-Realtime-Lora](https://github.com/shootthesound/comfyUI-Realtime-Lora)** 为本项目提供的宝贵思路与灵感启发！
+- 特别感谢 B站 UP 主 **沈三殊（shensanshu）** 开源的 **Bonsai 三值量化模型**与 **`ninfer` 推理引擎**，让 27B 本地提示词优化模型能够在低显存环境下流畅离线运行！
 - 同时感谢 **ComfyUI**、**ai-toolkit** 等优秀开源生态项目及广大社区贡献者。
 
 ---

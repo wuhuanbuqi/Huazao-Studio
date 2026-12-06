@@ -102,6 +102,8 @@ def apply_zip(zip_path: Path, target_root: Path) -> int:
                 raise ValueError(f"检测到非法路径，已中止更新：{rel}")
             with zf.open(info, "r") as src_f:
                 data = src_f.read()
+            if rel.suffix.lower() == ".bat":
+                data = data.replace(b"\r\n", b"\n").replace(b"\n", b"\r\n")
             if dst.is_file():
                 try:
                     if dst.read_bytes() == data:

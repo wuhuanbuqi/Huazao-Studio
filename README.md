@@ -120,6 +120,26 @@
 <img src="docs/screenshots/08-comfy-verify.png" width="520" alt="ComfyUI 自动识别与功能完整性验证">
 </div>
 
+### 🗂️ LoRA「功能」与「卡池」目录路径设计（混抽必看）
+
+混抽面板通过扫描你 **ComfyUI 内的 `models/loras/` 文件夹** 自动区分「固定功能 LoRA」和「随机抽卡池 LoRA」。首次使用混抽前，请在你自己的 `ComfyUI/models/loras/` 目录下**手动新建 `功能` 和 `卡池` 两个文件夹**，并按底模归类放入对应子目录：
+
+```text
+ComfyUI/models/loras/
+├── 功能/                  # 固定挂载的功能型 LoRA（如 4步/8步加速、写实摄影、光影质感等）
+│   ├── Flux1/             # FLUX.1 Dev 功能 LoRA（例如 4 步加速、写实摄影 LoRA）
+│   ├── Zimage/            # Z-Image Base 功能 LoRA（例如 8 步加速 LoRA）
+│   ├── Flux2/             # FLUX.2 Klein 9B 功能 LoRA
+│   └── qwen2.1/           # Qwen 2.1 一致性与加速 LoRA
+└── 卡池/                  # 设计师训练或收集的特征/风格 LoRA（用于混抽随机抽卡）
+    ├── Flux1/             # FLUX.1 Dev 卡池 LoRA（如三视图练出的各车型/风格 LoRA）
+    ├── Zimage/            # Z-Image Base 卡池 LoRA
+    └── Flux2/             # FLUX.2 Klein 9B 卡池 LoRA
+```
+
+- **自动分类规则**：选择基础模型后，混抽面板左侧会自动加载对应底模子目录里的「功能 LoRA」与「卡池 LoRA」；放在 `卡池/` 根目录的 LoRA 也会尝试读取元数据自动识别所属底模，但**推荐直接按 `Flux1` / `Zimage` / `Flux2` 建好子目录**，最为清晰稳定。
+- **自定义封面图**：在任意 LoRA `.safetensors` 文件同级目录放置一张**同名图片**（如 `JAD01-奥迪.jpg`，支持 `.jpg` / `.png` / `.webp`），LoRA 模型库与混抽列表会自动展示封面预览。
+
 ### 启动步骤
 1. 从上方百度网盘将 `Huazao-Studio` 文件夹下载到本机任意磁盘目录（建议放在全英文路径下，例如 `D:\AI\Huazao-Studio`）。
 2. 双击 **`start_web_ui.bat`** 启动工作台，浏览器会自动打开本地页面（默认 `http://127.0.0.1:9099`）。

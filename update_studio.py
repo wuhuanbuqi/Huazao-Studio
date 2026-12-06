@@ -38,6 +38,19 @@ TOP_ALLOW_FILES = {
 }
 ALLOW_DIRS = {"web", "workflows", "system_prompts", "vendor"}
 ALLOW_SUBFILES = {"models/README.md"}
+TEXT_EXTS = {".py", ".html", ".js", ".css", ".json", ".md", ".txt", ".bat", ".yaml", ".yml"}
+
+
+def _same_content(dst: Path, data: bytes, rel: PurePosixPath) -> bool:
+    try:
+        cur = dst.read_bytes()
+    except OSError:
+        return False
+    if cur == data:
+        return True
+    if rel.suffix.lower() in TEXT_EXTS or rel.name == ".gitignore":
+        return cur.replace(b"\r\n", b"\n") == data.replace(b"\r\n", b"\n")
+    return False
 
 
 def _is_allowed_rel(rel: PurePosixPath) -> bool:
@@ -94,7 +107,7 @@ def apply_zip(zip_path: Path, target_root: Path) -> int:
         if "batch_web_server.py" not in rel_set or "web/index.html" not in rel_set:
             raise ValueError("压缩包内容不完整（缺少 batch_web_server.py 或 web/index.html），已中止更新。")
 
-        changed = 0
+        changed = []
         unchanged = 0
         for info, rel in candidates:
             dst = (target_root / Path(*rel.parts)).resolve()
@@ -104,16 +117,12 @@ def apply_zip(zip_path: Path, target_root: Path) -> int:
                 data = src_f.read()
             if rel.suffix.lower() == ".bat":
                 data = data.replace(b"\r\n", b"\n").replace(b"\n", b"\r\n")
-            if dst.is_file():
-                try:
-                    if dst.read_bytes() == data:
-                        unchanged += 1
-                        continue
-                except OSError:
-                    pass
+            if dst.is_file() and _same_content(dst, data, rel):
+                unchanged += 1
+                continue
             dst.parent.mkdir(parents=True, exist_ok=True)
             dst.write_bytes(data)
-            changed += 1
+            changed.append(rel.as_posix())
         return changed, unchanged
 
 
@@ -181,10 +190,14 @@ def main():
         changed, unchanged = apply_zip(Path(args.patch), root)
     else:
         changed, unchanged = online_update(root)
-    if changed == 0:
+    if not changed:
         print(f"\n[完成] 当前已经是最新版本（已核对 {unchanged} 个文件，无需更新）。")
     else:
-        print(f"\n[成功] 已安全更新 {changed} 个变动文件（{unchanged} 个文件已是最新，已跳过）！")
+        print(f"\n[成功] 已安全更新 {len(changed)} 个变动文件（{unchanged} 个文件已是最新，已跳过）：")
+        for item in changed[:15]:
+            print(f"  - {item}")
+        if len(changed) > 15:
+            print(f"  ... 及其他 {len(changed) - 15} 个文件")
         print("如果工作台当前正在运行，请关闭旧窗口后重新运行 start_web_ui.bat。")
 
 

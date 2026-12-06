@@ -78,6 +78,23 @@
 | SEEDVR2.5 放大（VAE） | `ema_vae_fp16.safetensors` | `models/SEEDVR2/` | 0.47 GB | 必需 |
 | Qwen 2.1 放大 | 共用上述 Qwen 2.1 主模型、文本编码器、VAE 与一致性 LoRA | 见「修图模型」表格 | 已计入上方 | 必需 |
 
+### 5. LoRA 模型库与混抽「功能 / 卡池」目录规范（需手动在 ComfyUI 中创建）
+
+在你的 **`ComfyUI/models/loras/`** 下新建 **`功能`** 与 **`卡池`** 两个一级目录，并按底模建立子目录存放对应 `.safetensors` 文件（同名图片将自动作为封面图展示）：
+
+```text
+ComfyUI/models/loras/
+├── 功能/                  # 混抽时用于固定挂载的功能型 LoRA（加速、光影、质感等）
+│   ├── Flux1/             # FLUX.1 Dev
+│   ├── Zimage/            # Z-Image Base
+│   ├── Flux2/             # FLUX.2 Klein 9B
+│   └── qwen2.1/           # Qwen 2.1
+└── 卡池/                  # 混抽时用于随机抽卡的特征/风格 LoRA
+    ├── Flux1/             # FLUX.1 Dev
+    ├── Zimage/            # Z-Image Base
+    └── Flux2/             # FLUX.2 Klein 9B
+```
+
 ---
 
 ## 三、`models/` 统一分组目录结构（v1.0.0）

@@ -8,7 +8,7 @@ import sys
 import tempfile
 from pathlib import Path
 
-from model_profiles import validate_flux_checkpoint, validate_model
+from model_profiles import training_models_dir, validate_flux_checkpoint, validate_model
 
 
 def convert_components(source, target):
@@ -122,7 +122,10 @@ def main(config_file):
             torchao.quantization.FqnToConfig = type('FqnToConfig', (), {})
     except ImportError:
         pass
-    prepared = prepare_checkpoint(model['name_or_path'], toolkit / 'models' / 'FLUX.1-dev', cache)
+    assets = training_models_dir(toolkit) / 'FLUX.1-dev'
+    if not (assets / 'tokenizer').is_dir() and (toolkit / 'models' / 'FLUX.1-dev' / 'tokenizer').is_dir():
+        assets = toolkit / 'models' / 'FLUX.1-dev'
+    prepared = prepare_checkpoint(model['name_or_path'], assets, cache)
     print(f'FLUX.1-dev training cache: {prepared}', flush=True)
     model['name_or_path'] = str(prepared)
     model['vae_path'] = str(prepared / 'vae')

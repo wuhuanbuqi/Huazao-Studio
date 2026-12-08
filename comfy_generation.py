@@ -7,6 +7,7 @@ from random import SystemRandom
 import ctypes
 import os
 import secrets
+import shutil
 import sys
 import subprocess
 import threading
@@ -23,7 +24,7 @@ from pathlib import Path
 import glm_config
 import local_prompt
 import machine_paths
-from lora_triggers import library_trigger, save_trigger
+from lora_triggers import TOKEN as LORA_TOKEN, dataset_trigger, library_trigger, save_trigger, sidecar
 from prompt_presets import settings_for_model
 
 COMFY_ROOT = machine_paths.startup_comfy_root()
@@ -83,6 +84,13 @@ _mix_metadata_families = {
     'flux1': 'flux', 'flux1dev': 'flux', 'fluxdev': 'flux',
     'flux2klein9b': 'flux2_edit', 'zimage': 'zimage', 'zimagebase': 'zimage',
 }
+POOL_SUBDIR_BY_MODEL = {
+    'flux': 'Flux1',
+    'zimage_base': 'Zimage',
+    'flux2_klein_9b': 'Flux2',
+    'qwen_image_2': 'qwen2.1',
+}
+_COVER_SUFFIXES = ('.png', '.jpg', '.jpeg', '.webp', '.bmp')
 _start_lock = threading.RLock()
 _comfy_lifetime_lock = threading.Lock()
 _comfy_lifetime = ExitStack()
@@ -781,6 +789,27 @@ def _flat_lora_family(path, version):
             return _mix_metadata_families.get(re.sub(r'[\s._-]+', '', base.casefold()))
     return None
 
+def _find_local_cover(p: Path):
+    for x in (
+        *(p.with_suffix(ext) for ext in _COVER_SUFFIXES),
+        p.with_name(p.stem + '.preview.png'),
+        p.with_name(p.stem + '.preview.jpg'),
+    ):
+        if x.is_file():
+            return x
+    return None
+
+
+def _resolve_lora_path(model_id):
+    if MODEL_DIR is None or not isinstance(model_id, str):
+        raise ValueError('未找到该 LoRA')
+    root = MODEL_DIR.resolve()
+    path = root.joinpath(*model_id.split('\\')).resolve()
+    if not path.is_relative_to(root) or path.suffix.lower() != '.safetensors' or not path.is_file():
+        raise ValueError('未找到该 LoRA')
+    return path
+
+
 def list_loras():
     if MODEL_DIR is None or not MODEL_DIR.exists(): return []
     try:
@@ -801,25 +830,316 @@ def list_loras():
                 family = _flat_lora_family(p, p.stat())
             except OSError:
                 pass
-        filename = covers.get(rel)
-        if (isinstance(filename, str) and re.fullmatch(r'[a-zA-Z0-9_-]+\.jpg', filename)
-                and (COVER_DIR / filename).is_file()):
-            image_url = '/lora-covers/' + filename
+        photo = _find_local_cover(p)
+        if photo:
+            image_url = '/api/thumbnail?path=' + urllib.parse.quote(str(photo))
         else:
-            photo = next((x for x in (p.with_suffix('.png'), p.with_suffix('.jpg'), p.with_suffix('.jpeg'), p.with_suffix('.webp'), p.with_suffix('.bmp'), p.with_name(p.stem+'.preview.png'), p.with_name(p.stem+'.preview.jpg')) if x.is_file()), None)
-            image_url = '/api/thumbnail?path=' + urllib.parse.quote(str(photo)) if photo else ''
+            filename = covers.get(rel)
+            if (isinstance(filename, str) and re.fullmatch(r'[a-zA-Z0-9_-]+\.jpg', filename)
+                    and (COVER_DIR / filename).is_file()):
+                image_url = '/lora-covers/' + filename
+            else:
+                image_url = ''
         entries.append({'id':rel,'name':p.stem,'cat':p.parent.name if folders else '未分类','trigger':library_trigger(p),'img':image_url, 'mix_role':role, 'mix_model':family})
     return sorted(entries,key=lambda x:x['name'].casefold())
 
 
 def update_lora_trigger(model_id, trigger):
-    if MODEL_DIR is None or not isinstance(model_id, str):
-        raise ValueError('未找到该 LoRA')
-    root = MODEL_DIR.resolve()
-    path = root.joinpath(*model_id.split('\\')).resolve()
-    if not path.is_relative_to(root) or path.suffix.lower() != '.safetensors' or not path.is_file():
-        raise ValueError('未找到该 LoRA')
+    path = _resolve_lora_path(model_id)
     return save_trigger(path, trigger)
+
+
+def update_lora_cover(model_id, encoded):
+    path = _resolve_lora_path(model_id)
+    if not isinstance(encoded, str) or len(encoded) > 28_000_000:
+        raise ValueError('图片过大，请选择不超过 20 MB 的图片')
+    try:
+        raw = base64.b64decode(encoded, validate=True)
+    except (ValueError, TypeError) as exc:
+        raise ValueError('图片数据无效') from exc
+    if raw.startswith(b'\x89PNG\r\n\x1a\n'):
+        suffix = '.png'
+    elif raw.startswith(b'\xff\xd8\xff'):
+        suffix = '.jpg'
+    elif raw.startswith(b'RIFF') and raw[8:12] == b'WEBP':
+        suffix = '.webp'
+    else:
+        raise ValueError('请选择 PNG、JPEG 或 WebP 图片')
+    target = path.with_suffix(suffix)
+    part = path.with_suffix(suffix + '.part')
+    try:
+        part.write_bytes(raw)
+        part.replace(target)
+    finally:
+        part.unlink(missing_ok=True)
+    for ext in (*_COVER_SUFFIXES, '.preview.png', '.preview.jpg'):
+        old = path.with_suffix(ext) if ext.count('.') == 1 else path.with_name(path.stem + ext)
+        if old != target and old.is_file():
+            old.unlink(missing_ok=True)
+    return '/api/thumbnail?path=' + urllib.parse.quote(str(target)) + '&v=' + str(int(time.time() * 1000))
+
+
+def lora_folder_path(root_folder='', subfolder=''):
+    if MODEL_DIR is None:
+        raise ValueError('尚未配置 ComfyUI 目录，请先在左下角「设置」选择 ComfyUI')
+    base = MODEL_DIR.resolve()
+    MODEL_DIR.mkdir(parents=True, exist_ok=True)
+    segs = []
+    for raw in (root_folder, subfolder):
+        seg = str(raw or '').strip()
+        if not seg:
+            continue
+        if any(ch in seg for ch in ('/', '\\', ':', '\x00')) or seg in ('.', '..'):
+            raise ValueError('非法的目录名称')
+        segs.append(seg)
+    target = base.joinpath(*segs).resolve() if segs else base
+    if not target.is_relative_to(base):
+        raise ValueError('非法的目录名称')
+    if target.is_dir():
+        return str(target)
+    if len(segs) > 1 and (base / segs[0]).is_dir():
+        return str((base / segs[0]).resolve())
+    return str(base)
+
+
+def _tag_frequency_trigger(path: Path):
+    try:
+        stat = path.stat()
+        with path.open('rb') as file:
+            length = int.from_bytes(file.read(8), 'little')
+            if not 0 < length <= min(8_000_000, stat.st_size - 8):
+                return ''
+            metadata = json.loads(file.read(length)).get('__metadata__', {})
+        tags = json.loads(metadata.get('ss_tag_frequency', '{}'))
+        if not isinstance(tags, dict):
+            return ''
+        counts = {}
+        for words in tags.values():
+            if not isinstance(words, dict):
+                continue
+            for word, cnt in words.items():
+                token = str(word or '').strip()
+                if LORA_TOKEN.fullmatch(token):
+                    counts[token] = counts.get(token, 0) + (int(cnt) if isinstance(cnt, (int, float)) else 1)
+        if counts:
+            return max(counts.items(), key=lambda kv: kv[1])[0]
+    except (OSError, ValueError, TypeError, AttributeError, RecursionError):
+        pass
+    return ''
+
+
+def _stem_lookup_keys(stem: str):
+    clean = re.sub(r'-(?:zimage-base|flux2-klein-9b|qwen-image-2\.1)$', '', stem, flags=re.IGNORECASE)
+    keys = []
+    for cand in (stem, clean):
+        if cand and cand.casefold() not in keys:
+            keys.append(cand.casefold())
+    parts = re.split(r'[-_\s]', clean, maxsplit=1)
+    if len(parts) == 2:
+        prefix, rest = parts[0].strip(), parts[1].strip()
+        if prefix and LORA_TOKEN.fullmatch(prefix) and prefix.casefold() not in keys:
+            keys.append(prefix.casefold())
+        if rest and rest.casefold() not in keys:
+            keys.append(rest.casefold())
+    return keys
+
+
+def _build_local_asset_index(project_root: Path):
+    out_covers = {}
+    out_triggers = {}
+    out_dir = project_root / 'output'
+    if out_dir.is_dir():
+        for f in out_dir.rglob('*'):
+            if not f.is_file():
+                continue
+            suf = f.suffix.casefold()
+            if suf not in _COVER_SUFFIXES and not f.name.endswith('.lora.json'):
+                continue
+            stem_key = (f.name[:-len('.lora.json')] if f.name.endswith('.lora.json') else f.stem).casefold()
+            try:
+                mtime = f.stat().st_mtime
+            except OSError:
+                mtime = 0
+            if f.name.endswith('.lora.json'):
+                try:
+                    trig = str(json.loads(f.read_text(encoding='utf-8')).get('trigger') or '').strip()
+                except (OSError, ValueError, TypeError):
+                    trig = ''
+                if trig and (stem_key not in out_triggers or mtime > out_triggers[stem_key][0]):
+                    out_triggers[stem_key] = (mtime, trig)
+            elif suf in _COVER_SUFFIXES:
+                if stem_key not in out_covers or mtime > out_covers[stem_key][0]:
+                    out_covers[stem_key] = (mtime, f)
+
+    ds_covers = {}
+    ds_triggers = {}
+    for folder_name in ('history', 'input'):
+        base_dir = project_root / folder_name
+        if not base_dir.is_dir():
+            continue
+        candidates = [d for d in sorted(base_dir.iterdir(), key=lambda x: x.name.casefold()) if d.is_dir() and not d.name.startswith('.')]
+        dirs_to_scan = []
+        for d in candidates:
+            dirs_to_scan.append(d)
+            for sub in sorted(d.iterdir(), key=lambda x: x.name.casefold()):
+                if sub.is_dir() and not sub.name.startswith('.'):
+                    dirs_to_scan.append(sub)
+        for d in dirs_to_scan:
+            imgs = sorted(
+                (p for p in d.iterdir() if p.is_file() and p.suffix.casefold() in _COVER_SUFFIXES),
+                key=lambda x: x.name.casefold(),
+            )
+            if not imgs:
+                continue
+            caps = []
+            for img in imgs:
+                txt = img.with_suffix('.txt')
+                if txt.is_file():
+                    line = txt.read_text(encoding='utf-8-sig', errors='replace').splitlines()[0:1]
+                    caps.append({'caption': line[0] if line else ''})
+            trig = dataset_trigger(caps) if len(caps) == len(imgs) and caps else ''
+            cover = imgs[0]
+            try:
+                mtime = cover.stat().st_mtime
+            except OSError:
+                mtime = 0
+            name_key = d.name.casefold()
+            if name_key not in ds_covers or mtime > ds_covers[name_key][0]:
+                ds_covers[name_key] = (mtime, cover)
+            if trig:
+                if name_key not in ds_triggers or mtime > ds_triggers[name_key][0]:
+                    ds_triggers[name_key] = (mtime, trig)
+                tkey = trig.casefold()
+                if tkey not in ds_covers or mtime > ds_covers[tkey][0]:
+                    ds_covers[tkey] = (mtime, cover)
+    return out_covers, out_triggers, ds_covers, ds_triggers
+
+
+def complete_lora_assets(project_root=None, scope='pool'):
+    if MODEL_DIR is None or not MODEL_DIR.exists():
+        raise ValueError('当前 ComfyUI 的 LoRA 目录不存在，请先在左下角「设置」确认 ComfyUI 路径')
+    root = Path(project_root or Path(__file__).resolve().parent).resolve()
+    try:
+        covers_manifest = json.loads((COVER_DIR / 'manifest.json').read_text(encoding='utf-8'))
+    except (OSError, ValueError):
+        covers_manifest = {}
+    if not isinstance(covers_manifest, dict):
+        covers_manifest = {}
+
+    out_covers, out_triggers, ds_covers, ds_triggers = _build_local_asset_index(root)
+    checked = triggers_added = covers_added = missing_trig = missing_cov = 0
+    for p in sorted(MODEL_DIR.rglob('*'), key=lambda x: x.name.casefold()):
+        if not p.is_file() or p.suffix.lower() != '.safetensors':
+            continue
+        relative = p.relative_to(MODEL_DIR)
+        rel = '\\'.join(relative.parts)
+        folders = relative.parts[:-1]
+        role = _mix_roles.get(folders[0]) if folders else None
+        if scope == 'pool' and role == 'fixed':
+            continue
+        checked += 1
+        keys = _stem_lookup_keys(p.stem)
+        cur_trig = library_trigger(p)
+        if not sidecar(p).is_file() or not cur_trig:
+            found_trig = (
+                cur_trig
+                or _tag_frequency_trigger(p)
+                or next((out_triggers[k][1] for k in keys if k in out_triggers), '')
+                or next((ds_triggers[k][1] for k in keys if k in ds_triggers), '')
+            )
+            if found_trig:
+                save_trigger(p, found_trig)
+                cur_trig = found_trig
+                triggers_added += 1
+        if not cur_trig:
+            missing_trig += 1
+
+        manifest_name = covers_manifest.get(rel)
+        has_manifest_cover = (
+            isinstance(manifest_name, str)
+            and re.fullmatch(r'[a-zA-Z0-9_-]+\.jpg', manifest_name)
+            and (COVER_DIR / manifest_name).is_file()
+        )
+        if not _find_local_cover(p) and not has_manifest_cover:
+            search_keys = list(keys)
+            if cur_trig and cur_trig.casefold() not in search_keys:
+                search_keys.append(cur_trig.casefold())
+            src_cover = (
+                next((out_covers[k][1] for k in search_keys if k in out_covers), None)
+                or next((ds_covers[k][1] for k in search_keys if k in ds_covers), None)
+            )
+            if src_cover:
+                shutil.copy2(src_cover, p.with_suffix(src_cover.suffix.lower()))
+                covers_added += 1
+            else:
+                missing_cov += 1
+
+    return {
+        'success': True,
+        'checked': checked,
+        'triggers_added': triggers_added,
+        'covers_added': covers_added,
+        'still_missing_trigger': missing_trig,
+        'still_missing_cover': missing_cov,
+        'loras': list_loras(),
+    }
+
+
+def copy_trained_loras_to_comfy(items):
+    st = computer_status()
+    if st.get('state') != 'ready' or MODEL_DIR is None:
+        raise RuntimeError('当前 ComfyUI 未启动，未执行复制。请先在左下角「设置」中启动并连接 ComfyUI。')
+    if not isinstance(items, list) or not items:
+        raise ValueError('当前没有可复制的训练成果')
+
+    unique_items = []
+    seen = set()
+    for item in items:
+        if not isinstance(item, dict):
+            continue
+        raw = str(item.get('file_path') or '').strip()
+        if not raw:
+            continue
+        src = Path(raw).resolve()
+        if src in seen:
+            continue
+        seen.add(src)
+        unique_items.append((src, str(item.get('model_type') or 'flux')))
+    if not unique_items:
+        raise ValueError('当前没有可复制的训练成果')
+
+    copied = []
+    target_dirs = set()
+    for src, model_type in unique_items:
+        if not src.is_file() or src.suffix.lower() != '.safetensors':
+            raise ValueError(f'训练权重文件不存在：{src.name}')
+        subdir = POOL_SUBDIR_BY_MODEL.get(model_type, 'Flux1')
+        dest_dir = (MODEL_DIR / '卡池' / subdir).resolve()
+        dest_dir.mkdir(parents=True, exist_ok=True)
+        target_dirs.add(str(dest_dir))
+
+        sc = sidecar(src)
+        if sc.is_file():
+            shutil.copy2(sc, dest_dir / sc.name)
+        cov = _find_local_cover(src)
+        if cov:
+            shutil.copy2(cov, dest_dir / cov.name)
+
+        dest_lora = dest_dir / src.name
+        part = dest_lora.with_suffix('.safetensors.part')
+        try:
+            shutil.copy2(src, part)
+            part.replace(dest_lora)
+        finally:
+            part.unlink(missing_ok=True)
+        copied.append(str(dest_lora))
+
+    return {
+        'success': True,
+        'copied': len(copied),
+        'target_dirs': sorted(target_dirs),
+        'files': copied,
+    }
 
 def upload_edit_image(encoded):
     if not isinstance(encoded, str) or len(encoded) > 28_000_000:

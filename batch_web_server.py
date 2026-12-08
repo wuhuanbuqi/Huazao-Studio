@@ -48,7 +48,7 @@ WEB_DIR = os.path.join(SCRIPT_DIR, "web")
 
 _LAUNCH_NOTICE_LINES = (
     "=" * 68,
-    "   画造 Studio（Huazao Studio）v1.1.2 · 免费学习交流版",
+    "   画造 Studio（Huazao Studio）v1.0.2 · 免费学习交流版",
     "=" * 68,
     "  开源地址：https://github.com/wuhuanbuqi/Huazao-Studio",
     "-" * 68,
@@ -65,7 +65,7 @@ _LAUNCH_NOTICE_LINES = (
     "=" * 68,
 )
 _LAUNCH_NOTICE_TEXT = "\n".join(_LAUNCH_NOTICE_LINES)
-_NOTICE_DIGEST = "ce554ece9bf529340530a5bcbb9dc097f20995edbbb3c0c9d3ca1553790bd5e4"
+_NOTICE_DIGEST = "3002ac7a4b950a3f31acb3c45294b32b9163372aed1684f7a8c6ae513af2d759"
 
 
 def _verify_release_integrity():
@@ -1112,6 +1112,7 @@ class TrainingManager:
                         self.status["completed_files"].append({
                             "task_name": task_name,
                             "model_name": model_name,
+                            "model_type": params["model_type"],
                             "file_path": target_lora_path,
                             "file_name": target_lora_name,
                             "trigger": trigger,
@@ -1554,7 +1555,10 @@ class StandaloneTrainerHandler(BaseHTTPRequestHandler):
                 if not isinstance(request, dict):
                     raise ValueError('请求格式无效')
                 if path == '/api/open_folder':
-                    target = trainer_mgr.get_status()['batch_dir'] if request.get('batch') is True else request.get('path')
+                    if request.get('lora_dir') is True:
+                        target = comfy_generation.lora_folder_path(request.get('root', ''), request.get('subfolder', ''))
+                    else:
+                        target = trainer_mgr.get_status()['batch_dir'] if request.get('batch') is True else request.get('path')
                     opened = open_output_directory(target)
                     result, code = {'success': True, 'path': opened}, 200
                 else:
@@ -1593,16 +1597,32 @@ class StandaloneTrainerHandler(BaseHTTPRequestHandler):
             self.wfile.write(json.dumps(result).encode('utf-8'))
             return
 
-        if path == "/api/generate/lora-trigger":
+        if path in ("/api/generate/lora-trigger", "/api/generate/lora-complete", "/api/generate/lora-cover", "/api/train/copy-to-comfy"):
             try:
                 if self.headers.get_content_type() != "application/json":
                     raise ValueError("请求格式无效")
                 origin = self.headers.get("Origin")
                 if origin and origin != "http://" + self.headers.get("Host", ""):
                     raise ValueError("仅接受工作台页面的请求")
-                data = json.loads(post_data)
-                trigger = comfy_generation.update_lora_trigger(data.get("id"), data.get("trigger"))
-                result, status = {"success": True, "trigger": trigger}, 200
+                data = json.loads(post_data or b"{}")
+                if not isinstance(data, dict):
+                    raise ValueError("请求格式无效")
+                if path == "/api/generate/lora-trigger":
+                    trigger = comfy_generation.update_lora_trigger(data.get("id"), data.get("trigger"))
+                    result, status = {"success": True, "trigger": trigger}, 200
+                elif path == "/api/generate/lora-complete":
+                    scope = "all" if data.get("scope") == "all" else "pool"
+                    result, status = comfy_generation.complete_lora_assets(Path(SCRIPT_DIR), scope=scope), 200
+                elif path == "/api/generate/lora-cover":
+                    img_url = comfy_generation.update_lora_cover(data.get("id"), data.get("image"))
+                    result, status = {"success": True, "img": img_url}, 200
+                else:
+                    completed = trainer_mgr.get_status().get("completed_files") or []
+                    if not completed:
+                        raise ValueError("当前没有已完成的训练 LoRA 可复制")
+                    result, status = comfy_generation.copy_trained_loras_to_comfy(completed), 200
+            except RuntimeError as exc:
+                result, status = {"success": False, "error": str(exc)}, 409
             except (ValueError, OSError, AttributeError) as exc:
                 result, status = {"success": False, "error": str(exc)}, 400
             self.send_response(status)

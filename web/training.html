@@ -1056,12 +1056,21 @@ input[type="text"]:focus,input[type="number"]:focus,select:focus,textarea:focus{
 
     <!-- 看板底部操作栏 -->
     <div class="monitor-footer">
-      <button id="btnOpenBatch" class="btn btn-secondary" onclick="openOutputFolder()" disabled>
-        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-          <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"></path>
-        </svg>
-        <span>打开模型输出目录</span>
-      </button>
+      <div style="display: flex; gap: 10px; flex-wrap: wrap;">
+        <button id="btnOpenBatch" class="btn btn-secondary" onclick="openOutputFolder()" disabled>
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"></path>
+          </svg>
+          <span>打开模型输出目录</span>
+        </button>
+        <button id="btnCopyToComfy" class="btn btn-secondary" onclick="copyCompletedToComfy()" disabled title="将已完成的 LoRA（含封面与触发词）复制到当前已启动的 ComfyUI 卡池并刷新模型列表">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect>
+            <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>
+          </svg>
+          <span>复制到 ComfyUI</span>
+        </button>
+      </div>
 
       <div class="monitor-actions">
         <button id="btnPauseTraining" class="btn btn-secondary" onclick="toggleTrainingPause()" disabled>暂停训练</button>
@@ -2125,6 +2134,27 @@ input[type="text"]:focus,input[type="number"]:focus,select:focus,textarea:focus{
     }
   }
 
+  async function copyCompletedToComfy() {
+    const btn = document.getElementById('btnCopyToComfy');
+    if (!btn || btn.disabled) return;
+    const label = btn.querySelector('span');
+    const prevText = label ? label.textContent : '复制到 ComfyUI';
+    btn.disabled = true;
+    if (label) label.textContent = '正在复制…';
+    try {
+      const data = await postMonitorAction('/api/train/copy-to-comfy', {});
+      if (window.parent !== window) {
+        window.parent.postMessage({type: 'trainer-loRA-exported'}, window.location.origin);
+      }
+      alert(`已将 ${data.copied} 个 LoRA（含封面与触发词）复制到当前 ComfyUI 卡池，并已自动刷新模型列表。\n\n目标目录：\n${(data.target_dirs || []).join('\n')}`);
+    } catch (e) {
+      alert(e.message || '复制失败');
+    } finally {
+      if (label) label.textContent = prevText;
+      updateMonitorActions(monitorState);
+    }
+  }
+
   // 一键调起资源管理器打开输出文件夹
   async function openOutputFolder(preferBatch = true) {
     const path = preferBatch ? monitorState?.batch_dir : document.getElementById('outputFolderInput').value.trim();
@@ -2435,6 +2465,8 @@ input[type="text"]:focus,input[type="number"]:focus,select:focus,textarea:focus{
     const remaining = document.getElementById('btnStopRemainingTraining');
     remaining.disabled = stop.disabled || !!st?.stop_remaining || st.queue_total <= Math.max(1, st.queue_current);
     document.getElementById('btnOpenBatch').disabled = !st?.batch_dir;
+    const copyBtn = document.getElementById('btnCopyToComfy');
+    if (copyBtn) copyBtn.disabled = monitorActionPending || !(st?.completed_files?.length > 0);
   }
 
   async function postMonitorAction(url, body = {}) {

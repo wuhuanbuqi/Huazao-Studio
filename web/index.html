@@ -115,6 +115,10 @@
 .mix-toggle-hint{color:var(--muted);font-size:11px;line-height:1.4}
 .mix-toggle-hint:not(:empty){margin-top:5px}
 #subcategories{border-left:2px solid var(--line);padding-left:10px;margin-top:-4px}
+.library-tools{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.library-tool-btn{display:inline-flex;align-items:center;gap:5px;white-space:nowrap}
+.library-tool-btn svg{width:14px;height:14px;flex:none;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+.cover-upload-row{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:8px}
 
 .cn-type-btn{display:inline-flex;align-items:center;justify-content:center;gap:7px}
 .cn-icon{width:15px;height:15px;flex:none;fill:none;stroke:currentColor;stroke-width:1.75;stroke-linecap:round;stroke-linejoin:round}
@@ -197,7 +201,10 @@
       <section class="mix-window" aria-labelledby="mixSelectionHeading">
         <div class="mix-window-head">
           <h3 id="mixSelectionHeading">选模型</h3>
-          <button type="button" class="outline" id="refreshMixModels">刷新目录</button>
+          <div class="library-tools">
+            <button type="button" class="outline library-tool-btn" id="completeMixAssetsBtn" title="自动从本地输出、素材库与元数据补全卡池 LoRA 缺失的触发词和封面图"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l1.9 4.6L18.5 9.5l-4.6 1.9L12 16l-1.9-4.6L5.5 9.5l4.6-1.9z"/><path d="M19 16l.9 2.1L22 19l-2.1.9L19 22l-.9-2.1L16 19l2.1-.9z"/></svg><span>一键补全</span></button>
+            <button type="button" class="outline" id="refreshMixModels">刷新目录</button>
+          </div>
         </div>
         <div class="parameter-row mix-model-row">
           <label for="mixBaseModel">基础模型</label>
@@ -254,7 +261,7 @@
       </section>
     </div>
   </div>
-</section><section class="panel" id="modelPanel" style="display:none"><div class="panel-inner"><div class="library-head"><div><div class="section-title"><span class="section-icon">▦</span> LoRA 模型库 <span class="hint" id="libraryCount"></span></div><div class="hint" style="margin-top:6px">选择模型，为你的画面注入独特风格</div></div><input id="search" class="search" type="search" placeholder="⌕  搜索 LoRA 名称或触发词" aria-label="搜索 LoRA"></div><div class="categories" id="categories" role="group" aria-label="LoRA 大类"></div><div class="categories" id="subcategories" role="group" aria-label="LoRA 子目录" hidden></div><div class="cards" id="cards"></div></div></section>
+</section><section class="panel" id="modelPanel" style="display:none"><div class="panel-inner"><div class="library-head"><div><div class="section-title"><span class="section-icon">▦</span> LoRA 模型库 <span class="hint" id="libraryCount"></span></div><div class="hint" style="margin-top:6px">选择模型，为你的画面注入独特风格</div></div><div class="library-tools"><button type="button" class="outline library-tool-btn" id="openLoraFolderBtn" title="打开当前 ComfyUI 的 LoRA 文件夹"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6a2 2 0 0 1 2-2h4.2l2 2H19a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6z"/></svg><span>打开 LoRA 目录</span></button><button type="button" class="outline library-tool-btn" id="completeLoraAssetsBtn" title="自动从本地输出、素材库与元数据补全缺失的触发词和封面图"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l1.9 4.6L18.5 9.5l-4.6 1.9L12 16l-1.9-4.6L5.5 9.5l4.6-1.9z"/><path d="M19 16l.9 2.1L22 19l-2.1.9L19 22l-.9-2.1L16 19l2.1-.9z"/></svg><span>一键补全</span></button><input id="search" class="search" type="search" placeholder="⌕  搜索 LoRA 名称或触发词" aria-label="搜索 LoRA"></div></div><div class="categories" id="categories" role="group" aria-label="LoRA 大类"></div><div class="categories" id="subcategories" role="group" aria-label="LoRA 子目录" hidden></div><div class="cards" id="cards"></div></div></section>
 <section class="panel only-create" id="generatePanel"><div class="panel-inner"><div class="section-head"><div class="section-title"><span class="section-icon">☷</span> <span id="generationHeadingText">文生图参数</span></div><div class="mix-toggle-control"><button type="button" class="outline mix-power" id="mixStatus" aria-pressed="false" aria-label="启用混抽" aria-describedby="mixStatusHint"><span class="mix-switch-icon" aria-hidden="true"></span><span id="mixStatusText">启用混抽</span></button><span class="mix-toggle-hint" id="mixStatusHint" role="status"></span></div></div><div class="parameter-list">
 <div class="parameter-row" id="img2imgSourceRow" hidden>
   <div class="edit-source-heading"><label for="img2imgSource">原图</label></div>
@@ -1171,6 +1178,26 @@ function updateFinalPrompt(){
 $('finalPrompt').addEventListener('input',e=>{if(!$('finalPrompt').readOnly)manualDraft=e.target.value});
 ['baseModel','editModel'].forEach(id=>$(id).addEventListener('change',updateFinalPrompt));
 try{optimizationEnabled=localStorage.getItem('studio.optimization')!=='off'}catch{}$('optimizationEnabled').checked=optimizationEnabled;let optimizationMode='once';try{optimizationMode=localStorage.getItem('studio.optimizationMode')||'once'}catch{}if(!['once','per_image'].includes(optimizationMode))optimizationMode='once';document.querySelector('[name=optimizationMode][value='+optimizationMode+']').checked=true;$('optimizationEnabled').addEventListener('change',e=>{optimizationEnabled=e.target.checked;try{localStorage.setItem('studio.optimization',optimizationEnabled?'on':'off')}catch{}updateFinalPrompt()});document.querySelectorAll('[name=optimizationMode]').forEach(el=>el.addEventListener('change',e=>{optimizationMode=e.target.value;try{localStorage.setItem('studio.optimizationMode',optimizationMode)}catch{}}));document.addEventListener('input',e=>{if(e.target===prompt||e.target.dataset.trigger)queueMicrotask(updateFinalPrompt)});document.addEventListener('click',e=>{if(e.target.closest('#cards')||e.target.closest('#loadedList')||e.target.closest('#clearPrompt')||e.target.closest('#reuseParameters'))queueMicrotask(updateFinalPrompt)});updateFinalPrompt();const placeholder='data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 width=%22320%22 height=%22220%22%3E%3Crect width=%22100%25%22 height=%22220%22 fill=%22%23e9ebf1%22/%3E%3Ctext x=%2250%25%22 y=%2250%25%22 text-anchor=%22middle%22 fill=%22%2399a0ad%22 font-size=%2218%22%3ENo preview%3C/text%3E%3C/svg%3E';
+function applyLoraCatalog(loras){
+  models.splice(0, models.length, ...loras.map(item => ({...item, folders:item.id.split(/[\\/]/).slice(0, -1), img:item.img || placeholder})));
+  const ids = new Set(models.map(item => item.id));
+  for (const id of selected.keys()) {
+    if (!ids.has(id)) {
+      selected.delete(id);
+      triggerValues.delete(id);
+    } else if (!triggerValues.get(id)) {
+      const m = models.find(x => x.id === id);
+      if (m?.trigger) triggerValues.set(id, m.trigger);
+    }
+  }
+  for (const state of mixByModel.values()) {
+    for (const id of state.fixed.keys()) if (!ids.has(id)) state.fixed.delete(id);
+    for (const id of state.pool) if (!ids.has(id)) state.pool.delete(id);
+  }
+  mixCatalogState = loras.every(item => 'mix_role' in item) ? 'ready' : 'outdated';
+  render();
+  updateFinalPrompt();
+}
 async function loadRealModels(){
   const button = $('refreshMixModels');
   button.disabled = true;
@@ -1178,21 +1205,7 @@ async function loadRealModels(){
     const response = await fetch('/api/generate/loras', {cache:'no-store'});
     const data = await response.json();
     if (!data.success) throw Error(data.error);
-    models.splice(0, models.length, ...data.loras.map(item => ({...item, folders:item.id.split(/[\\/]/).slice(0, -1), img:item.img || placeholder})));
-    const ids = new Set(models.map(item => item.id));
-    for (const id of selected.keys()) {
-      if (!ids.has(id)) {
-        selected.delete(id);
-        triggerValues.delete(id);
-      }
-    }
-    for (const state of mixByModel.values()) {
-      for (const id of state.fixed.keys()) if (!ids.has(id)) state.fixed.delete(id);
-      for (const id of state.pool) if (!ids.has(id)) state.pool.delete(id);
-    }
-    mixCatalogState = data.loras.every(item => 'mix_role' in item) ? 'ready' : 'outdated';
-    render();
-    updateFinalPrompt();
+    applyLoraCatalog(data.loras);
   } catch (error) {
     if (!models.length) mixCatalogState = 'error';
     toast('读取 LoRA 失败：' + error.message);
@@ -1201,11 +1214,71 @@ async function loadRealModels(){
     drawPool();
   }
 }
+let completingLoraAssets = false;
+async function completeLoraAssets(){
+  if (completingLoraAssets) return;
+  completingLoraAssets = true;
+  const btns = [$('completeLoraAssetsBtn'), $('completeMixAssetsBtn')].filter(Boolean);
+  btns.forEach(b => { b.disabled = true; });
+  try {
+    const response = await fetch('/api/generate/lora-complete', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({scope: 'pool'}),
+    });
+    const data = await response.json();
+    if (!data.success) throw Error(data.error || '补全失败');
+    if (Array.isArray(data.loras)) {
+      applyLoraCatalog(data.loras);
+      drawPool();
+    } else {
+      await loadRealModels();
+    }
+    const parts = [];
+    if (data.triggers_added) parts.push(`触发词 +${data.triggers_added}`);
+    if (data.covers_added) parts.push(`封面 +${data.covers_added}`);
+    let msg = parts.length ? `一键补全完成：${parts.join('、')}` : '未发现可自动补全的本地触发词或封面';
+    if (!parts.length && !data.still_missing_cover && !data.still_missing_trigger) {
+      msg = '当前卡池的触发词与封面均已完整';
+    } else {
+      const rem = [];
+      if (data.still_missing_cover) rem.push(`${data.still_missing_cover} 个缺封面可点卡片上传`);
+      if (data.still_missing_trigger) rem.push(`${data.still_missing_trigger} 个缺触发词可点卡片填写`);
+      if (rem.length) msg += '（仍有 ' + rem.join('，') + '）';
+    }
+    toast(msg);
+  } catch (error) {
+    toast('一键补全失败：' + error.message);
+  } finally {
+    completingLoraAssets = false;
+    btns.forEach(b => { b.disabled = false; });
+  }
+}
 $('refreshMixModels').onclick = loadRealModels;
+$('completeLoraAssetsBtn').onclick = completeLoraAssets;
+$('completeMixAssetsBtn').onclick = completeLoraAssets;
+$('openLoraFolderBtn').onclick = async () => {
+  const btn = $('openLoraFolderBtn');
+  btn.disabled = true;
+  try {
+    const response = await fetch('/api/open_folder', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({lora_dir: true, root: libraryRoot || '', subfolder: librarySubfolder || ''}),
+    });
+    const data = await response.json();
+    if (!data.success) throw Error(data.error || '无法打开 LoRA 目录');
+    toast('已打开目录：' + data.path);
+  } catch (error) {
+    toast(error.message);
+  } finally {
+    btn.disabled = false;
+  }
+};
 const modelInfoDialog = $('modelInfo');
 const triggerSettings = document.createElement('div');
 triggerSettings.className = 'settings-field';
-triggerSettings.innerHTML = '<label for="modelTriggerEdit">触发词</label><input id="modelTriggerEdit" type="text" maxlength="100" placeholder="留空表示不使用触发词"><p id="modelTriggerStatus" role="status"></p>';
+triggerSettings.innerHTML = '<label for="modelTriggerEdit">触发词</label><input id="modelTriggerEdit" type="text" maxlength="100" placeholder="留空表示不使用触发词"><p id="modelTriggerStatus" role="status"></p><div class="cover-upload-row"><button type="button" class="outline" id="uploadLoraCoverBtn">上传 / 更换封面</button><input id="loraCoverFileInput" type="file" accept="image/png,image/jpeg,image/webp" hidden><span class="hint" id="loraCoverStatus" role="status"></span></div>';
 modelInfoDialog.querySelectorAll('.dialog-content > p, .model-info-grid').forEach(el => el.hidden = true);
 modelInfoDialog.querySelector('.model-info-grid').style.display = 'none';
 modelInfoDialog.querySelector('.settings-actions').before(triggerSettings);
@@ -1223,7 +1296,49 @@ document.addEventListener('click', event => {
   editingLora = model.id;
   $('modelTriggerEdit').value = model.trigger;
   $('modelTriggerStatus').textContent = '';
+  $('loraCoverStatus').textContent = '';
 }, true);
+$('uploadLoraCoverBtn').addEventListener('click', () => {
+  if (!editingLora) return;
+  $('loraCoverFileInput').value = '';
+  $('loraCoverFileInput').click();
+});
+$('loraCoverFileInput').addEventListener('change', async e => {
+  const id = editingLora;
+  const file = e.target.files?.[0];
+  if (!id || !file) return;
+  const status = $('loraCoverStatus');
+  const btn = $('uploadLoraCoverBtn');
+  btn.disabled = true;
+  status.textContent = '正在上传封面…';
+  try {
+    const encoded = await new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result).split(',')[1] || '');
+      reader.onerror = () => reject(Error('读取图片失败'));
+      reader.readAsDataURL(file);
+    });
+    const response = await fetch('/api/generate/lora-cover', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({id, image: encoded}),
+    });
+    const data = await response.json();
+    if (!data.success) throw Error(data.error || '上传封面失败');
+    const model = models.find(item => item.id === id);
+    if (model) model.img = data.img;
+    if (editingLora === id) {
+      $('modelInfoImage').src = data.img;
+      status.textContent = '封面已更新';
+    }
+    render();
+    drawPool();
+  } catch (error) {
+    if (editingLora === id) status.textContent = error.message;
+  } finally {
+    btn.disabled = false;
+  }
+});
 saveModelTrigger.addEventListener('click', async () => {
   const id = editingLora;
   if (!id) return;

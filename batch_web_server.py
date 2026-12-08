@@ -24,6 +24,7 @@ import mimetypes
 from model_profiles import QWEN_21, profiles, resolve_model, validate_model, validate_training, build_config, validate_zimage_transformer
 import comfy_generation
 import image_upscale
+import captioner
 from pathlib import Path
 import glm_config
 import mix_history
@@ -47,7 +48,7 @@ WEB_DIR = os.path.join(SCRIPT_DIR, "web")
 
 _LAUNCH_NOTICE_LINES = (
     "=" * 68,
-    "   画造 Studio（Huazao Studio）v1.0.1 · 免费学习交流版",
+    "   画造 Studio（Huazao Studio）v1.1.2 · 免费学习交流版",
     "=" * 68,
     "  开源地址：https://github.com/wuhuanbuqi/Huazao-Studio",
     "-" * 68,
@@ -64,7 +65,7 @@ _LAUNCH_NOTICE_LINES = (
     "=" * 68,
 )
 _LAUNCH_NOTICE_TEXT = "\n".join(_LAUNCH_NOTICE_LINES)
-_NOTICE_DIGEST = "74525970b0b0191e67c129c95445924711ec89659870b84e26bc572c1ca3cfa2"
+_NOTICE_DIGEST = "ce554ece9bf529340530a5bcbb9dc097f20995edbbb3c0c9d3ca1553790bd5e4"
 
 
 def _verify_release_integrity():
@@ -1252,6 +1253,15 @@ class StandaloneTrainerHandler(BaseHTTPRequestHandler):
         if path == '/api/upscale/download':
             self._upscale_download(query.get('id', [''])[0])
             return
+        if path == '/api/caption/info':
+            self._upscale_response(captioner.info)
+            return
+        if path == '/api/caption/scan':
+            self._upscale_response(lambda: captioner.scan_folder(query.get('folder', [''])[0]))
+            return
+        if path == '/api/caption/status':
+            self._upscale_response(lambda: captioner.job_status(query.get('id', [''])[0]))
+            return
 
         if path == "/api/prompt/capabilities":
             self.send_response(200)
@@ -1504,6 +1514,35 @@ class StandaloneTrainerHandler(BaseHTTPRequestHandler):
                 ok, message = trainer_mgr.stop_remaining_training()
                 return {'success': ok, 'message': message}
             self._upscale_response(stop_task)
+            return
+
+        if path in ('/api/caption/suggest-trigger', '/api/caption/start', '/api/caption/cancel', '/api/caption/save', '/api/caption/import-input'):
+            def run_caption_post():
+                origin = self.headers.get('Origin')
+                if self.headers.get_content_type() != 'application/json' or (origin and origin != 'http://' + self.headers.get('Host', '')):
+                    raise ValueError('仅接受工作台页面的请求')
+                data = json.loads(post_data)
+                if not isinstance(data, dict):
+                    raise ValueError('请求格式无效')
+                if path == '/api/caption/suggest-trigger':
+                    if data.get('manual'):
+                        return {'success': True, **captioner.check_trigger(data.get('trigger', ''))}
+                    return {'success': True, **captioner.suggest_trigger(
+                        data.get('vehicle_type', 'J'), data.get('brand', ''), data.get('pinyin', '')
+                    )}
+                if path == '/api/caption/start':
+                    return captioner.start_job(data)
+                if path == '/api/caption/cancel':
+                    return captioner.cancel_job(data.get('id', ''))
+                if path == '/api/caption/import-input':
+                    return captioner.import_to_input(
+                        data.get('folder', ''),
+                        data.get('target_name', ''),
+                        data.get('items'),
+                    )
+                return captioner.save_captions(data.get('folder', ''), data.get('items', []), data.get('registry_update'))
+
+            self._upscale_response(run_caption_post)
             return
 
         if path in {'/api/train/pause', '/api/train/resume', '/api/open_folder'}:

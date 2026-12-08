@@ -1,5 +1,6 @@
 import hashlib
 import io
+import json
 import tempfile
 import threading
 import time
@@ -8,6 +9,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 import comfy_generation as comfy
+import flux_checkpoint
 import mix_history
 import model_downloads
 
@@ -199,3 +201,224 @@ class ModelDownloadTests(unittest.TestCase):
             with patch.object(model_downloads, 'urlopen', return_value=io.BytesIO(data)):
                 model_downloads._download('https://example.invalid', target, len(data), digest, lambda _: None)
             self.assertEqual(target.read_bytes(), data)
+
+
+def _write_safetensors_header(path, tensors):
+    header = json.dumps({
+        key: {'shape': shape, 'dtype': dtype, 'data_offsets': [i, i + 1]}
+        for i, (key, (shape, dtype)) in enumerate(tensors.items())
+    }).encode('utf-8')
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(len(header).to_bytes(8, 'little') + header + bytes(len(tensors)))
+
+
+class FluxAssetReuseTests(unittest.TestCase):
+    def test_identify_flux_asset_distinguishes_components_and_rejects_incompatible(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            vae = root / 'ae.safetensors'
+            _write_safetensors_header(vae, {
+                'decoder.conv_in.weight': ([512, 16, 3, 3], 'F32'),
+                'encoder.conv_in.weight': ([128, 3, 3, 3], 'F32'),
+                'decoder.conv_out.weight': ([3, 128, 3, 3], 'F32'),
+                'encoder.conv_out.weight': ([32, 512, 3, 3], 'F32'),
+            })
+            self.assertEqual(flux_checkpoint.identify_flux_asset(vae), 'flux_vae')
+
+            flux2_vae = root / 'flux2-vae.safetensors'
+            _write_safetensors_header(flux2_vae, {
+                'decoder.conv_in.weight': ([512, 16, 3, 3], 'F32'),
+                'encoder.conv_in.weight': ([128, 3, 3, 3], 'F32'),
+                'decoder.conv_out.weight': ([3, 128, 3, 3], 'F32'),
+                'encoder.conv_out.weight': ([32, 512, 3, 3], 'F32'),
+                'bn.running_mean': ([128], 'F32'),
+            })
+            self.assertIsNone(flux_checkpoint.identify_flux_asset(flux2_vae))
+
+            clip_l = root / 'clip_l.safetensors'
+            _write_safetensors_header(clip_l, {
+                'text_model.embeddings.token_embedding.weight': ([49408, 768], 'F16'),
+                'text_model.final_layer_norm.weight': ([768], 'F16'),
+            })
+            self.assertEqual(flux_checkpoint.identify_flux_asset(clip_l), 'clip_l')
+
+            t5 = root / 't5xxl_fp16.safetensors'
+            _write_safetensors_header(t5, {
+                'shared.weight': ([32128, 4096], 'F16'),
+                'encoder.block.0.layer.0.SelfAttention.q.weight': ([4096, 4096], 'F16'),
+                'encoder.final_layer_norm.weight': ([4096], 'F16'),
+            })
+            self.assertEqual(flux_checkpoint.identify_flux_asset(t5), 't5xxl')
+
+            dit = root / 'flux1-dev.safetensors'
+            _write_safetensors_header(dit, {
+                'img_in.weight': ([3072, 64], 'BF16'),
+                'txt_in.weight': ([3072, 4096], 'BF16'),
+                'guidance_in.in_layer.weight': ([3072, 256], 'BF16'),
+                'final_layer.linear.weight': ([64, 3072], 'BF16'),
+            })
+            self.assertEqual(flux_checkpoint.identify_flux_asset(dit), 'flux_transformer')
+
+            kontext = root / 'flux1-kontext-dev.safetensors'
+            _write_safetensors_header(kontext, {
+                'img_in.weight': ([3072, 64], 'BF16'),
+                'txt_in.weight': ([3072, 4096], 'BF16'),
+                'guidance_in.in_layer.weight': ([3072, 256], 'BF16'),
+                'final_layer.linear.weight': ([64, 3072], 'BF16'),
+            })
+            self.assertIsNone(flux_checkpoint.identify_flux_asset(kontext))
+
+            nunchaku = root / 'svdq-int4_r32-flux.1-dev.safetensors'
+            _write_safetensors_header(nunchaku, {
+                'img_in.weight': ([3072, 64], 'BF16'),
+                'txt_in.weight': ([3072, 4096], 'BF16'),
+                'guidance_in.in_layer.weight': ([3072, 256], 'BF16'),
+                'final_layer.linear.weight': ([64, 3072], 'BF16'),
+                'transformer_blocks.0.attn.qweight': ([3072, 3072], 'I8'),
+            })
+            self.assertIsNone(flux_checkpoint.identify_flux_asset(nunchaku))
+
+            ckpt = root / 'flux1-dev-fp8.safetensors'
+            _write_safetensors_header(ckpt, {
+                'model.diffusion_model.img_in.weight': ([3072, 64], 'F8_E4M3'),
+                'model.diffusion_model.txt_in.weight': ([3072, 4096], 'F8_E4M3'),
+                'model.diffusion_model.guidance_in.in_layer.weight': ([3072, 256], 'F8_E4M3'),
+                'model.diffusion_model.final_layer.linear.weight': ([64, 3072], 'F8_E4M3'),
+                'vae.decoder.conv_in.weight': ([512, 16, 3, 3], 'F16'),
+                'text_encoders.clip_l.transformer.text_model.embeddings.token_embedding.weight': ([49408, 768], 'F16'),
+                'text_encoders.t5xxl.transformer.shared.weight': ([32128, 4096], 'F16'),
+            })
+            self.assertEqual(flux_checkpoint.identify_flux_asset(ckpt), 'flux_checkpoint')
+
+    def test_preview_reuses_flux_components_and_detects_direct_checkpoint(self):
+        with tempfile.TemporaryDirectory() as folder:
+            base = Path(folder).resolve()
+            save_root = base / 'save'
+            save_root.mkdir()
+            scan_dir = base / 'comfy_models'
+            _write_safetensors_header(scan_dir / 'vae' / 'ae.safetensors', {
+                'decoder.conv_in.weight': ([512, 16, 3, 3], 'F32'),
+                'encoder.conv_in.weight': ([128, 3, 3, 3], 'F32'),
+                'decoder.conv_out.weight': ([3, 128, 3, 3], 'F32'),
+                'encoder.conv_out.weight': ([32, 512, 3, 3], 'F32'),
+            })
+            _write_safetensors_header(scan_dir / 'clip' / 'clip_l.safetensors', {
+                'text_model.embeddings.token_embedding.weight': ([49408, 768], 'F16'),
+                'text_model.final_layer_norm.weight': ([768], 'F16'),
+            })
+            _write_safetensors_header(scan_dir / 'clip' / 't5xxl_fp16.safetensors', {
+                'shared.weight': ([32128, 4096], 'F16'),
+                'encoder.block.0.layer.0.SelfAttention.q.weight': ([4096, 4096], 'F16'),
+                'encoder.final_layer_norm.weight': ([4096], 'F16'),
+            })
+
+            entries = [
+                ('https://example.invalid/m', save_root / 'model_index.json', 10, '0' * 64),
+                ('https://example.invalid/vc', save_root / 'vae' / 'config.json', 10, '1' * 64),
+                ('https://example.invalid/vw', save_root / 'vae' / 'diffusion_pytorch_model.safetensors', 100, '2' * 64),
+                ('https://example.invalid/cc', save_root / 'text_encoder' / 'config.json', 10, '3' * 64),
+                ('https://example.invalid/cw', save_root / 'text_encoder' / 'model.safetensors', 100, '4' * 64),
+                ('https://example.invalid/tc', save_root / 'text_encoder_2' / 'config.json', 10, '5' * 64),
+                ('https://example.invalid/tw', save_root / 'text_encoder_2' / 'model-00001-of-00002.safetensors', 100, '6' * 64),
+                ('https://example.invalid/fc', save_root / 'transformer' / 'config.json', 10, '7' * 64),
+                ('https://example.invalid/fw', save_root / 'transformer' / 'diffusion_pytorch_model-00001-of-00003.safetensors', 100, '8' * 64),
+            ]
+            with patch.object(model_downloads, '_files', return_value=entries), \
+                    patch.object(model_downloads, '_model_sources', return_value=[]):
+                plan = model_downloads.preview('flux', base, str(save_root), scan_folders=[str(scan_dir)])
+            self.assertIsNone(plan['direct_model'])
+            self.assertEqual([item['name'] for item in plan['files']],
+                             ['model_index.json', 'transformer/config.json', 'transformer/diffusion_pytorch_model-00001-of-00003.safetensors'])
+            self.assertEqual(len(plan['reused']), 3)
+            self.assertTrue(all(item.get('mode') == 'convert' for item in plan['reused']))
+
+            ckpt = scan_dir / 'diffusion_models' / 'flux1-dev-fp8.safetensors'
+            _write_safetensors_header(ckpt, {
+                'model.diffusion_model.img_in.weight': ([3072, 64], 'F8_E4M3'),
+                'model.diffusion_model.txt_in.weight': ([3072, 4096], 'F8_E4M3'),
+                'model.diffusion_model.guidance_in.in_layer.weight': ([3072, 256], 'F8_E4M3'),
+                'model.diffusion_model.final_layer.linear.weight': ([64, 3072], 'F8_E4M3'),
+                'vae.decoder.conv_in.weight': ([512, 16, 3, 3], 'F16'),
+                'text_encoders.clip_l.transformer.text_model.embeddings.token_embedding.weight': ([49408, 768], 'F16'),
+                'text_encoders.t5xxl.transformer.shared.weight': ([32128, 4096], 'F16'),
+            })
+            with patch.object(model_downloads, '_files', return_value=entries), \
+                    patch.object(model_downloads, '_model_sources', return_value=[]):
+                plan2 = model_downloads.preview('flux', base, str(save_root), scan_folders=[str(scan_dir)])
+            self.assertEqual(plan2['direct_model']['path'], str(ckpt))
+            self.assertEqual([item['name'] for item in plan2['files']], ['model_index.json'])
+            self.assertEqual(len(plan2['reused']), 4)
+
+    @unittest.skipUnless(
+        Path(r'D:\AI\ComfyUI_Huazao_Lite\ComfyUI\models\vae\ae.safetensors').is_file()
+        and Path(r'D:\AI\ComfyUI_Huazao_Lite\ComfyUI\models\clip\clip_l.safetensors').is_file(),
+        'Requires local Lite ComfyUI ae.safetensors and clip_l.safetensors',
+    )
+    def test_export_flux_component_real_vae_and_clip_l(self):
+        with tempfile.TemporaryDirectory() as folder:
+            target = Path(folder)
+            flux_checkpoint.export_flux_component(
+                'vae', Path(r'D:\AI\ComfyUI_Huazao_Lite\ComfyUI\models\vae\ae.safetensors'), target,
+            )
+            flux_checkpoint.export_flux_component(
+                'text_encoder', Path(r'D:\AI\ComfyUI_Huazao_Lite\ComfyUI\models\clip\clip_l.safetensors'), target,
+            )
+            self.assertTrue(model_downloads._component_ready(target / 'vae'))
+            self.assertTrue(model_downloads._component_ready(target / 'text_encoder'))
+
+    def test_download_status_reports_speed_and_phase_without_private_keys(self):
+        payload = b'abcd' * 256
+        digest = hashlib.sha256(payload).hexdigest()
+
+        class SlowStream:
+            def __init__(self, data):
+                self._chunks = [data[:512], data[512:], b'']
+                self._idx = 0
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *args):
+                return False
+
+            def read1(self, _size):
+                chunk = self._chunks[self._idx]
+                self._idx += 1
+                if chunk:
+                    time.sleep(0.06)
+                return chunk
+
+            read = read1
+
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder).resolve() / 'save'
+            root.mkdir()
+            catalog = [('https://example.invalid/a.bin', root / 'vae' / 'a.bin', len(payload), digest)]
+            observed = []
+            with patch.object(model_downloads, '_files', return_value=catalog), \
+                    patch.object(model_downloads, '_model_sources', return_value=[]), \
+                    patch.object(model_downloads, 'urlopen', side_effect=lambda *a, **kw: SlowStream(payload)), \
+                    patch.object(model_downloads, 'validate_model', return_value=[]):
+                plan = model_downloads.preview('flux', folder, str(root))
+                initial = model_downloads.start('flux', folder, plan['token'])
+                self.assertEqual(initial['total_files'], 1)
+                self.assertFalse(any(k.startswith('_') for k in initial))
+                end = time.monotonic() + 3
+                while time.monotonic() < end:
+                    st = model_downloads.status('flux')
+                    observed.append(st)
+                    self.assertFalse(any(k.startswith('_') for k in st))
+                    if st.get('state') not in ('running', 'finalizing'):
+                        break
+                    time.sleep(0.01)
+                final = model_downloads.status('flux')
+                self.assertEqual(final['state'], 'ready')
+                self.assertEqual(final['phase'], 'ready')
+                self.assertEqual(final['bytes'], len(payload))
+                self.assertEqual(final['total'], len(payload))
+                self.assertEqual(final['completed_files'], 1)
+                self.assertEqual(final['total_files'], 1)
+                self.assertEqual(final['speed_bps'], 0)
+                self.assertEqual(final['current_file'], '')
+                self.assertTrue(any(st.get('phase') == 'downloading' and st.get('current_file') == 'vae/a.bin' for st in observed))
+                self.assertTrue(any(st.get('speed_bps', 0) > 0 for st in observed))

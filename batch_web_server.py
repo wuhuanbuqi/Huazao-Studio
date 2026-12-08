@@ -47,7 +47,7 @@ WEB_DIR = os.path.join(SCRIPT_DIR, "web")
 
 _LAUNCH_NOTICE_LINES = (
     "=" * 68,
-    "   画造 Studio（Huazao Studio）v1.0.0 · 免费学习交流版",
+    "   画造 Studio（Huazao Studio）v1.0.1 · 免费学习交流版",
     "=" * 68,
     "  开源地址：https://github.com/wuhuanbuqi/Huazao-Studio",
     "-" * 68,
@@ -64,7 +64,7 @@ _LAUNCH_NOTICE_LINES = (
     "=" * 68,
 )
 _LAUNCH_NOTICE_TEXT = "\n".join(_LAUNCH_NOTICE_LINES)
-_NOTICE_DIGEST = "e9f351e976cb6c4e14f588f81824a6e5582b02187346b7429aa9e8e66263b811"
+_NOTICE_DIGEST = "74525970b0b0191e67c129c95445924711ec89659870b84e26bc572c1ca3cfa2"
 
 
 def _verify_release_integrity():

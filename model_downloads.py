@@ -7,6 +7,7 @@ import shutil
 import stat
 import threading
 import time
+from collections import deque
 from pathlib import Path, PurePosixPath
 from tempfile import NamedTemporaryFile, TemporaryDirectory
 from functools import lru_cache
@@ -14,7 +15,8 @@ from urllib.parse import quote
 from urllib.request import urlopen
 from uuid import uuid4
 
-from model_profiles import MODELSCOPE, QWEN_21, training_models_dir, validate_model
+from model_profiles import MODELSCOPE, QWEN_21, _validate_shards, training_models_dir, validate_model
+import flux_checkpoint
 import machine_paths
 
 
@@ -72,7 +74,7 @@ def _verified(path, size, digest):
         return False
 
 
-def _scan_candidates(folders, names):
+def _scan_candidates(folders, names, *, safetensors_out=None):
     if not isinstance(folders, list) or len(folders) > MAX_SCAN_FOLDERS:
         raise ValueError(f'最多可指定 {MAX_SCAN_FOLDERS} 个模型文件夹')
     candidates = {}
@@ -105,28 +107,30 @@ def _scan_candidates(folders, names):
                     subdirs.remove(name)
                     unreadable.append(exc)
             for name in files:
-                if name.casefold() in names:
-                    path = base / name
-                    if not path.is_symlink():
-                        candidates.setdefault(name.casefold(), []).append(path)
+                lower = name.casefold()
+                path = base / name
+                if lower in names and not path.is_symlink():
+                    candidates.setdefault(lower, []).append(path)
+                if safetensors_out is not None and lower.endswith('.safetensors') and not path.is_symlink():
+                    safetensors_out.append(path)
         if unreadable:
             warnings.append(f'部分子目录无法读取：{value}')
     return candidates, warnings
 
 
-def _zimage_sources(toolkit, selected):
-    toolkit = Path(toolkit)
-    models_dir = training_models_dir(toolkit)
-    if isinstance(selected, str) and selected and Path(selected).is_absolute():
-        yield Path(selected)
-    yield models_dir / 'Z-Image-Base'
-    yield models_dir / 'downloads' / 'zimage_base'
-    yield toolkit / 'models' / 'Z-Image-Base'
-    yield toolkit / 'models' / 'downloads' / 'zimage_base'
-    yield from (toolkit.parent / 'cache' / 'flux-single-file').glob('*')
-    hf_home = Path(os.environ.get('HF_HOME') or Path.home() / '.cache' / 'huggingface')
-    hub = Path(os.environ.get('HF_HUB_CACHE') or os.environ.get('HUGGINGFACE_HUB_CACHE') or hf_home / 'hub')
-    ms = Path(os.environ.get('MODELSCOPE_CACHE') or Path.home() / '.cache' / 'modelscope' / 'hub')
+@lru_cache(maxsize=512)
+def _flux_asset_kind_cached(path, stamp):
+    return flux_checkpoint.identify_flux_asset(path)
+
+
+def _flux_asset_kind(path):
+    try:
+        return _flux_asset_kind_cached(path, _stamp(path))
+    except OSError:
+        return None
+
+
+def _comfy_model_dirs(toolkit):
     comfy = machine_paths.startup_comfy_root()
     for base in dict.fromkeys(p for p in (comfy, *machine_paths.comfy_search_paths()) if p is not None):
         for instance in (base, base.parent.parent / 'ComfyUI'):
@@ -134,7 +138,6 @@ def _zimage_sources(toolkit, selected):
             if models.is_dir():
                 yield models
                 yield from models.glob('*')
-                yield from (models / 'diffusers' / 'models--Tongyi-MAI--Z-Image' / 'snapshots').glob('*')
             config = instance / 'extra_model_paths.yaml'
             if config.is_file():
                 try:
@@ -153,16 +156,116 @@ def _zimage_sources(toolkit, selected):
                                     yield prefix / os.path.expandvars(value.strip())
                 except (OSError, ValueError, AttributeError, yaml.YAMLError):
                     continue
+
+
+def _zimage_sources(toolkit, selected):
+    toolkit = Path(toolkit)
+    models_dir = training_models_dir(toolkit)
+    if isinstance(selected, str) and selected and Path(selected).is_absolute():
+        yield Path(selected)
+    yield models_dir / 'Z-Image-Base'
+    yield models_dir / 'downloads' / 'zimage_base'
+    yield toolkit / 'models' / 'Z-Image-Base'
+    yield toolkit / 'models' / 'downloads' / 'zimage_base'
+    yield from (toolkit.parent / 'cache' / 'flux-single-file').glob('*')
+    hf_home = Path(os.environ.get('HF_HOME') or Path.home() / '.cache' / 'huggingface')
+    hub = Path(os.environ.get('HF_HUB_CACHE') or os.environ.get('HUGGINGFACE_HUB_CACHE') or hf_home / 'hub')
+    ms = Path(os.environ.get('MODELSCOPE_CACHE') or Path.home() / '.cache' / 'modelscope' / 'hub')
+    for folder in _comfy_model_dirs(toolkit):
+        yield folder
+        if folder.name.casefold() == 'models':
+            yield from (folder / 'diffusers' / 'models--Tongyi-MAI--Z-Image' / 'snapshots').glob('*')
     for cache in (hub, toolkit.parent / 'cache' / 'huggingface' / 'hub'):
         yield from (cache / 'models--Tongyi-MAI--Z-Image' / 'snapshots').glob('*')
     for parent in (ms, ms / 'models'):
         yield parent / 'Tongyi-MAI' / 'Z-Image'
 
 
-def _local_plan(model, root, entries, sources, scanned):
+def _model_sources(model, toolkit, selected):
+    if model == 'zimage_base':
+        yield from _zimage_sources(toolkit, selected)
+        return
+    toolkit = Path(toolkit)
+    models_dir = training_models_dir(toolkit)
+    if isinstance(selected, str) and selected and Path(selected).is_absolute():
+        selected_path = Path(selected)
+        yield selected_path.parent if selected_path.is_file() else selected_path
+    folder_names = {
+        'flux': ('FLUX.1-dev', 'flux'),
+        'flux2_klein_4b': ('FLUX.2-klein-base-4B', 'flux2_klein_4b'),
+        'flux2_klein_9b': ('FLUX.2-klein-base-9B', 'flux2_klein_9b'),
+    }.get(model, (model.replace(':', '-'),))
+    for base in (models_dir, toolkit / 'models'):
+        for name in folder_names:
+            yield base / name
+            yield base / 'downloads' / name
+    if model == 'flux':
+        yield from (toolkit.parent / 'cache' / 'flux-single-file').glob('*')
+    yield from _comfy_model_dirs(toolkit)
+    hf_home = Path(os.environ.get('HF_HOME') or Path.home() / '.cache' / 'huggingface')
+    hub = Path(os.environ.get('HF_HUB_CACHE') or os.environ.get('HUGGINGFACE_HUB_CACHE') or hf_home / 'hub')
+    ms = Path(os.environ.get('MODELSCOPE_CACHE') or Path.home() / '.cache' / 'modelscope' / 'hub')
+    repo = REPOSITORIES.get(model, '')
+    if repo:
+        slug = 'models--' + repo.replace('/', '--')
+        for cache in (hub, toolkit.parent / 'cache' / 'huggingface' / 'hub'):
+            yield from (cache / slug / 'snapshots').glob('*')
+        for parent in (ms, ms / 'models'):
+            yield parent / Path(*repo.split('/'))
+
+
+def _component_ready(folder):
+    if not (folder / 'config.json').is_file():
+        return False
+    errors = []
+    try:
+        _validate_shards(folder, errors)
+    except (OSError, ValueError, KeyError, TypeError, UnicodeError):
+        return False
+    return not errors
+
+
+def _discover_safetensors(scanned_files, sources):
+    seen = set()
+    ordered = []
+    for path in scanned_files:
+        try:
+            resolved = path.resolve()
+        except OSError:
+            continue
+        if resolved not in seen and resolved.is_file():
+            seen.add(resolved)
+            ordered.append(resolved)
+    for base in sources:
+        try:
+            if not base.is_dir():
+                continue
+            for path in sorted(base.glob('*.safetensors')):
+                if path.is_symlink():
+                    continue
+                resolved = path.resolve()
+                if resolved not in seen and resolved.is_file():
+                    seen.add(resolved)
+                    ordered.append(resolved)
+        except OSError:
+            continue
+    return ordered
+
+
+_FLUX_COMPONENT_ASSETS = (
+    ('vae', ('flux_vae', 'flux_checkpoint')),
+    ('text_encoder', ('clip_l', 'flux_checkpoint')),
+    ('text_encoder_2', ('t5xxl', 'flux_checkpoint')),
+    ('transformer', ('flux_transformer', 'flux_checkpoint')),
+)
+
+
+def _local_plan(model, root, entries, sources, scanned, extra_safetensors=()):
     sources = list(dict.fromkeys(sources))
     skipped = set()
     reused = []
+    converted = []
+    existing = 0
 
     def add(target, candidates, size, digest, record_present=False):
         for source in candidates:
@@ -171,6 +274,14 @@ def _local_plan(model, root, entries, sources, scanned):
                     reused.append((source.resolve(), target, size, digest))
                 return True
         return False
+
+    if model == 'flux':
+        for comp, _ in _FLUX_COMPONENT_ASSETS:
+            folder = root / comp
+            comp_entries = [path for _, path, _, _ in entries if path.parent == folder]
+            if any(p.suffix == '.safetensors' for p in comp_entries) and _component_ready(folder):
+                existing += len(comp_entries)
+                skipped.update(comp_entries)
 
     packed = _ZIMAGE_PACKED.items() if model == 'zimage_base' else ()
     for component, (filename, alias, size, digest, official) in packed:
@@ -192,7 +303,6 @@ def _local_plan(model, root, entries, sources, scanned):
             skipped.add(folder / f'{filename}.index.json')
 
     files = []
-    existing = 0
     for url, path, size, digest in entries:
         if path in skipped:
             continue
@@ -205,7 +315,37 @@ def _local_plan(model, root, entries, sources, scanned):
         if not path.exists() and add(path, candidates, size, digest):
             continue
         files.append((url, path, size, digest))
-    return files, reused, existing
+
+    direct_model = None
+    if model in ('flux', 'zimage_base'):
+        assets_by_kind = {}
+        for path in _discover_safetensors(extra_safetensors, sources):
+            kind = _flux_asset_kind(path)
+            if kind:
+                assets_by_kind.setdefault(kind, path)
+        if model == 'flux' and 'flux_checkpoint' in assets_by_kind:
+            ckpt = assets_by_kind['flux_checkpoint']
+            direct_model = {'path': str(ckpt), 'label': 'FLUX.1-dev 整合单文件'}
+        pending_paths = {path for _, path, _, _ in files}
+        if model == 'flux':
+            for comp, kinds in _FLUX_COMPONENT_ASSETS:
+                folder = root / comp
+                if not any(p.parent == folder and p.suffix == '.safetensors' for p in pending_paths):
+                    continue
+                src = next((assets_by_kind[k] for k in kinds if k in assets_by_kind), None)
+                if src is None:
+                    continue
+                converted.append((comp, src, True, src.stat().st_size))
+                files = [entry for entry in files if entry[1].parent != folder]
+                reused = [item for item in reused if item[1].parent != folder]
+        elif model == 'zimage_base' and 'flux_vae' in assets_by_kind:
+            target_vae = root / 'vae' / 'diffusion_pytorch_model.safetensors'
+            if target_vae in pending_paths:
+                src = assets_by_kind['flux_vae']
+                converted.append(('vae', src, False, src.stat().st_size))
+                files = [entry for entry in files if entry[1] != target_vae]
+
+    return files, reused, existing, converted, direct_model
 
 
 class DownloadCancelled(Exception):
@@ -282,7 +422,15 @@ def _download(url, target, size, digest, progress, cancelled=lambda: False):
 
 def status(model):
     with _lock:
-        return dict(_jobs.get(model, {}))
+        raw = _jobs.get(model, {})
+        if not raw:
+            return {}
+        snapshot = {k: v for k, v in raw.items() if not k.startswith('_')}
+        if (snapshot.get('state') == 'running'
+                and snapshot.get('phase') == 'downloading'
+                and time.monotonic() - raw.get('_last_progress_at', 0) > 3.0):
+            snapshot['speed_bps'] = 0
+        return snapshot
 
 
 def _root(model, toolkit, directory=None):
@@ -302,6 +450,14 @@ def _root(model, toolkit, directory=None):
     return root
 
 
+_FLUX_CONVERT_BYTES = {
+    'vae': 360 * 1024**2,
+    'text_encoder': 260 * 1024**2,
+    'text_encoder_2': 10 * 1024**3,
+    'transformer': 24 * 1024**3,
+}
+
+
 def preview(model, toolkit, directory=None, selected=None, scan_folders=None):
     root = _root(model, toolkit, directory)
     with _lock:
@@ -311,16 +467,22 @@ def preview(model, toolkit, directory=None, selected=None, scan_folders=None):
     names = {path.name.casefold() for _, path, _, _ in entries}
     if model == 'zimage_base':
         names.update(name.casefold() for file, alias, *_ in _ZIMAGE_PACKED.values() for name in (file, alias))
-    scanned, warnings = _scan_candidates([] if scan_folders is None else scan_folders, names)
-    sources = _zimage_sources(toolkit, selected) if model == 'zimage_base' else ()
-    files, reused, existing = _local_plan(model, root, entries, sources, scanned)
+    safetensors_found = [] if model in ('flux', 'zimage_base') else None
+    scanned, warnings = _scan_candidates([] if scan_folders is None else scan_folders, names, safetensors_out=safetensors_found)
+    sources = _model_sources(model, toolkit, selected)
+    files, reused, existing, converted, direct_model = _local_plan(
+        model, root, entries, sources, scanned, safetensors_found or (),
+    )
     token = uuid4().hex
     with _lock:
-        _plans[model] = (token, time.monotonic() + 600, root, files, reused)
+        _plans[model] = (token, time.monotonic() + 600, root, files, reused, converted)
+    reused_items = [{'name': target.relative_to(root).as_posix(), 'path': str(source), 'size': size}
+                    for source, target, size, _ in reused]
+    reused_items.extend({'name': f'{comp}（本地权重转换复用）', 'path': str(source), 'size': size, 'mode': 'convert'}
+                        for comp, source, _, size in converted)
     return {'token': token, 'path': str(root), 'total': sum(entry[2] for entry in files),
-            'existing': existing, 'scan_warnings': warnings,
-            'reused': [{'name': target.relative_to(root).as_posix(), 'path': str(source), 'size': size}
-                       for source, target, size, _ in reused],
+            'existing': existing, 'scan_warnings': warnings, 'direct_model': direct_model,
+            'reused': reused_items,
             'files': [{'name': path.relative_to(root).as_posix(), 'size': size, 'replace': path.is_file()}
                       for _, path, size, _ in files]}
 
@@ -348,11 +510,12 @@ def start(model, toolkit, token=None, filename=None):
         plan = _plans.get(model)
         if not plan or plan[0] != token or plan[1] < time.monotonic():
             raise ValueError('下载清单已失效，请重新查看')
-        root, files, reused = plan[2:]
+        root, files, reused, converted = plan[2:]
         if filename is not None:
             files = [entry for entry in files if entry[1].relative_to(root).as_posix() == filename]
             if not files:
                 raise ValueError('该文件不在本次下载清单中')
+            converted = []
         for active in _cancel:
             other = Path(_jobs[active]['path'])
             if other.is_relative_to(root) or root.is_relative_to(other):
@@ -360,13 +523,40 @@ def start(model, toolkit, token=None, filename=None):
         del _plans[model]
         stop = _cancel[model] = threading.Event()
         total = sum(entry[2] for entry in files)
-        job = _jobs[model] = {'state': 'running', 'path': str(root), 'bytes': 0, 'total': total}
-        initial = dict(job)
+        initial_phase = 'reusing' if reused else ('converting' if converted else 'downloading')
+        job = _jobs[model] = {
+            'state': 'running',
+            'path': str(root),
+            'bytes': 0,
+            'total': total,
+            'speed_bps': 0,
+            'phase': initial_phase,
+            'current_file': '',
+            'completed_files': 0,
+            'total_files': len(files),
+            'convert_done': 0,
+            'convert_total': len(converted),
+            'message': '',
+            '_last_progress_at': time.monotonic(),
+        }
+        initial = {k: v for k, v in job.items() if not k.startswith('_')}
 
     def worker():
+        samples = deque()
+
         def progress(count):
+            now = time.monotonic()
             with _lock:
                 job['bytes'] += count
+                job['_last_progress_at'] = now
+                samples.append((now, job['bytes']))
+                while len(samples) > 1 and now - samples[0][0] > 2.0:
+                    samples.popleft()
+                dt = now - samples[0][0]
+                if len(samples) >= 2 and dt >= 0.15:
+                    job['speed_bps'] = int((job['bytes'] - samples[0][1]) / dt)
+                elif count > 0:
+                    job['speed_bps'] = int(job['bytes'] / max(dt, 0.05))
         try:
             if root.resolve() != root:
                 raise ValueError('模型下载目录不能是链接')
@@ -378,6 +568,13 @@ def start(model, toolkit, token=None, filename=None):
                 for source, target, size, digest in reused:
                     if stop.is_set():
                         raise DownloadCancelled
+                    with _lock:
+                        job.update(
+                            phase='reusing',
+                            current_file=source.name,
+                            message=f'正在复用本地文件：{source.name}…',
+                            speed_bps=0,
+                        )
                     if not target.resolve().is_relative_to(root) or not _verified(source, size, digest):
                         raise ValueError('本地复用文件已变更，请重新检查：' + source.name)
                     if target.exists():
@@ -397,16 +594,52 @@ def start(model, toolkit, token=None, filename=None):
                                     raise DownloadCancelled
                                 out.write(chunk)
                     local_files.append((local, target))
+                convert_bytes = sum(_FLUX_CONVERT_BYTES.get(comp, size) for comp, _, _, size in converted)
+                if convert_bytes + total > shutil.disk_usage(staged).free:
+                    raise ValueError(f'磁盘空间不足，需要 {(convert_bytes + total) / 1024**3:.1f} GiB 可用空间')
+                converted_files = []
+                for idx, (comp, source, write_config, _) in enumerate(converted):
+                    if stop.is_set():
+                        raise DownloadCancelled
+                    if not source.is_file():
+                        raise ValueError(f'本地复用文件不存在：{source}')
+                    with _lock:
+                        job.update(
+                            phase='converting',
+                            current_file=comp,
+                            convert_done=idx,
+                            message=f'正在复用并转换本地组件（{idx + 1}/{len(converted)}）：{comp}…',
+                            speed_bps=0,
+                        )
+                    flux_checkpoint.export_flux_component(comp, source, staged, write_config=write_config)
+                    with _lock:
+                        job['convert_done'] = idx + 1
+                    for item in sorted((staged / comp).rglob('*')):
+                        if item.is_file():
+                            converted_files.append((item, root / item.relative_to(staged)))
                 if total > shutil.disk_usage(staged).free:
                     raise ValueError(f'磁盘空间不足，需要 {total / 1024**3:.1f} GiB 可用空间')
+                samples.clear()
+                samples.append((time.monotonic(), 0))
                 for url, path, size, digest in files:
                     if stop.is_set():
                         raise DownloadCancelled
+                    rel_name = path.relative_to(root).as_posix()
+                    with _lock:
+                        job.update(phase='downloading', current_file=rel_name, message='', _last_progress_at=time.monotonic())
                     _download(url, staged / path.relative_to(root), size, digest, progress, stop.is_set)
+                    with _lock:
+                        job['completed_files'] += 1
                 with _lock:
                     if stop.is_set():
                         raise DownloadCancelled
-                    job['state'] = 'finalizing'
+                    job.update(
+                        state='finalizing',
+                        phase='finalizing',
+                        speed_bps=0,
+                        current_file='',
+                        message='正在安装文件并校验模型完整性…',
+                    )
                 for local, target in local_files:
                     if root.resolve() != root or not target.resolve().is_relative_to(root):
                         raise ValueError('下载目录包含指向外部的链接')
@@ -416,6 +649,11 @@ def start(model, toolkit, token=None, filename=None):
                         local.rename(target)
                     else:
                         os.link(local, target)
+                for local, target in converted_files:
+                    if root.resolve() != root or not target.resolve().is_relative_to(root):
+                        raise ValueError('下载目录包含指向外部的链接')
+                    target.parent.mkdir(parents=True, exist_ok=True)
+                    local.replace(target)
                 for _, path, _, _ in files:
                     if root.resolve() != root or not path.resolve().is_relative_to(root):
                         raise ValueError('下载目录包含指向外部的链接')
@@ -423,15 +661,19 @@ def start(model, toolkit, token=None, filename=None):
                     (staged / path.relative_to(root)).replace(path)
             errors = validate_model(model, root)
             if errors:
-                result = {'state': 'partial' if filename is not None else 'error', 'message': '；'.join(errors[:4])}
+                state_name = 'partial' if filename is not None else 'error'
+                result = {'state': state_name, 'phase': state_name, 'speed_bps': 0, 'current_file': '', 'message': '；'.join(errors[:4])}
             else:
-                result = {'state': 'ready'}
+                result = {'state': 'ready', 'phase': 'ready', 'bytes': total, 'speed_bps': 0, 'current_file': '', 'message': '模型复用与下载已全部完成，校验通过！'}
         except DownloadCancelled:
-            result = {'state': 'cancelled'}
+            result = {'state': 'cancelled', 'phase': 'cancelled', 'speed_bps': 0, 'current_file': '', 'message': '已终止下载'}
         except TimeoutError as exc:
-            result = {'state': 'cancelled'} if stop.is_set() else {'state': 'error', 'message': str(exc)}
+            if stop.is_set():
+                result = {'state': 'cancelled', 'phase': 'cancelled', 'speed_bps': 0, 'current_file': '', 'message': '已终止下载'}
+            else:
+                result = {'state': 'error', 'phase': 'error', 'speed_bps': 0, 'current_file': '', 'message': str(exc)}
         except Exception as exc:
-            result = {'state': 'error', 'message': str(exc)}
+            result = {'state': 'error', 'phase': 'error', 'speed_bps': 0, 'current_file': '', 'message': str(exc)}
         with _lock:
             job.update(result)
             _cancel.pop(model)

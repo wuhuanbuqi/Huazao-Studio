@@ -665,6 +665,30 @@ input[type="text"]:focus,input[type="number"]:focus,select:focus,textarea:focus{
     #modelScanFolders:empty{display:none}
     #modelScanHint,#modelScanSummary{margin:8px 0 0;font-size:12px;overflow-wrap:anywhere}
     #modelScanResults ul{max-height:24vh;overflow:auto;padding-inline-start:20px;font-size:12px;overflow-wrap:anywhere}
+    .download-direct{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;padding:8px 10px;margin:8px 0;border:1px solid var(--success);border-radius:6px;background:var(--success-glow);font-size:12px;overflow-wrap:anywhere}
+    .download-direct[hidden]{display:none}
+    .download-direct span{flex:1 1 220px;min-width:0}
+    .download-direct .btn{white-space:nowrap}
+    .indeterminate-bar{position:relative;height:6px;border-radius:9999px;background:var(--card-border);overflow:hidden;margin:10px 0}
+    .indeterminate-bar[hidden]{display:none!important}
+    .indeterminate-bar::after{content:"";position:absolute;inset:0 auto 0 0;width:42%;border-radius:9999px;background:linear-gradient(90deg,transparent,var(--accent),transparent);animation:indeterminateSlide 1.25s ease-in-out infinite}
+    @keyframes indeterminateSlide{0%{transform:translateX(-110%)}100%{transform:translateX(260%)}}
+    .dl-files-title{font-size:12px;font-weight:600;color:var(--text-main);margin:10px 0 4px}
+    .dl-files-title[hidden],#downloadLoadingPane[hidden],#downloadListPane[hidden],#downloadProgressPane[hidden],#downloadResultBanner[hidden],.download-actions [hidden]{display:none!important}
+    .download-progress-pane{margin:8px 0 4px;padding:14px;border:1px solid var(--card-border);border-radius:8px;background:var(--input-bg)}
+    .dl-progress-head{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:8px;font-size:13px;font-weight:600}
+    .dl-speed-badge{padding:2px 9px;border-radius:9999px;background:var(--accent-light);color:var(--accent);font-size:12px;font-weight:600;font-variant-numeric:tabular-nums;white-space:nowrap}
+    .dl-progress-track{position:relative;height:10px;border-radius:9999px;background:var(--card-border);overflow:hidden}
+    .dl-progress-fill{height:100%;width:0%;border-radius:9999px;background:var(--accent);transition:width .25s ease}
+    .dl-progress-fill.is-indeterminate{width:45%!important;animation:indeterminateSlide 1.25s ease-in-out infinite}
+    .dl-progress-fill.is-done{background:var(--success)}
+    .dl-progress-fill.is-error{background:var(--danger)}
+    .dl-progress-meta{display:flex;justify-content:space-between;gap:10px;margin-top:8px;font-size:12px;color:var(--text-muted);font-variant-numeric:tabular-nums}
+    .dl-current-file{margin:8px 0 0;font-size:12px;color:var(--text-muted);overflow-wrap:anywhere}
+    .dl-result-banner{margin-top:10px;padding:10px 12px;border-radius:6px;font-size:12px;line-height:1.5;overflow-wrap:anywhere;border:1px solid var(--card-border)}
+    .dl-result-banner[data-state="ready"]{border-color:var(--success);background:var(--success-glow);color:var(--text-main)}
+    .dl-result-banner[data-state="error"],.dl-result-banner[data-state="cancelled"]{border-color:var(--danger);background:rgba(220,79,88,.1);color:var(--text-main)}
+    .dl-result-banner[data-state="partial"]{border-color:var(--warning);background:rgba(200,135,30,.12);color:var(--text-main)}
     #modelScanPathForm{display:flex;align-items:center;gap:8px}
     .model-scan-path-field{position:relative;flex:1;min-width:0}
     #modelScanPath{width:100%;min-width:0;padding-inline-end:44px}
@@ -749,7 +773,7 @@ input[type="text"]:focus,input[type="number"]:focus,select:focus,textarea:focus{
     <div class="model-check">
       <p id="modelHint" role="status">正在检查底模…</p>
       <button id="modelScanSettings" class="btn btn-secondary" type="button" onclick="openModelScanSettings()">查找已有模型</button>
-      <button id="modelDownload" class="btn btn-secondary" type="button" onclick="previewModelDownload()" style="white-space:nowrap" hidden>下载缺失文件</button>
+      <button id="modelDownload" class="btn btn-secondary" type="button" onclick="openDownloadOrProgress()" style="white-space:nowrap" hidden>下载缺失文件</button>
       <button id="modelCancelDownload" class="btn btn-secondary" type="button" onclick="cancelModelDownload()" hidden style="display:none">终止下载</button>
     </div>
     <dialog id="modelScanDialog" aria-labelledby="modelScanTitle">
@@ -766,32 +790,64 @@ input[type="text"]:focus,input[type="number"]:focus,select:focus,textarea:focus{
       </form>
       <p id="modelScanHint" role="status" hidden></p>
       <div id="modelScanResults" hidden>
+        <div id="modelScanProgress" class="indeterminate-bar" hidden></div>
         <p id="modelScanSummary" role="status"></p>
+        <div id="modelScanDirect" class="download-direct" hidden>
+          <span id="modelScanDirectText"></span>
+          <button id="modelScanDirectBtn" type="button" class="btn btn-primary">直接使用此模型</button>
+        </div>
         <ul id="modelScanMatches" aria-label="找到的本地模型文件"></ul>
         <details id="modelScanMissing" hidden><summary></summary><ul></ul></details>
       </div>
       <div class="download-actions">
         <form method="dialog"><button class="btn btn-secondary">关闭</button></form>
+        <button id="modelScanToDownload" type="button" class="btn btn-secondary" hidden onclick="openDownloadFromScan()">查看完整清单</button>
         <button id="modelScanRun" type="button" class="btn btn-primary" onclick="scanModelFoldersNow()">查找模型</button>
       </div>
     </dialog>
     <dialog id="downloadDialog" aria-labelledby="downloadTitle">
-      <h2 id="downloadTitle">下载清单</h2>
-      <p id="downloadSummary" role="status"></p>
-      <div class="download-location">
-        <button id="downloadPath" type="button" onclick="chooseDownloadFolder()">保存位置：默认模型目录</button>
-        <button id="downloadBrowse" class="btn btn-secondary" type="button" onclick="chooseDownloadFolder()">选择文件夹</button>
-        <button id="downloadDefault" class="btn btn-secondary" type="button" onclick="resetDownloadFolder()" hidden>恢复默认</button>
+      <h2 id="downloadTitle">模型清单与下载</h2>
+      <div id="downloadLoadingPane" hidden>
+        <p id="downloadLoadingText" role="status">正在扫描本地模型并核对缺失文件…</p>
+        <div class="indeterminate-bar"></div>
       </div>
-      <div class="download-location">
-        <button id="downloadScanSettings" type="button" class="btn btn-secondary" onclick="openModelScanSettings(true)">查找已有模型</button>
-        <span id="downloadScanWarnings" role="status"></span>
+      <div id="downloadListPane">
+        <p id="downloadSummary" role="status"></p>
+        <div id="downloadDirect" class="download-direct" hidden>
+          <span id="downloadDirectText"></span>
+          <button id="downloadDirectBtn" type="button" class="btn btn-primary">直接使用此单文件（无需下载）</button>
+        </div>
+        <div class="download-location">
+          <button id="downloadPath" type="button" onclick="chooseDownloadFolder()">保存位置：默认模型目录</button>
+          <button id="downloadBrowse" class="btn btn-secondary" type="button" onclick="chooseDownloadFolder()">选择文件夹</button>
+          <button id="downloadDefault" class="btn btn-secondary" type="button" onclick="resetDownloadFolder()" hidden>恢复默认</button>
+        </div>
+        <div class="download-location">
+          <button id="downloadScanSettings" type="button" class="btn btn-secondary" onclick="openModelScanSettings(true)">修改搜索文件夹</button>
+          <span id="downloadScanWarnings" role="status"></span>
+        </div>
+        <details id="downloadReuse" hidden><summary></summary><ul></ul></details>
+        <div id="downloadFilesHeader" class="dl-files-title" hidden>缺失文件清单（将下载到上方保存位置）：</div>
+        <ul id="downloadFiles" aria-label="缺失文件"></ul>
       </div>
-      <details id="downloadReuse" hidden><summary></summary><ul></ul></details>
-      <ul id="downloadFiles" aria-label="缺失文件"></ul>
+      <div id="downloadProgressPane" class="download-progress-pane" hidden>
+        <div class="dl-progress-head">
+          <span><span id="downloadPhaseLabel">准备中</span> · <strong id="downloadPercent">0%</strong></span>
+          <span id="downloadSpeed" class="dl-speed-badge">等待数据…</span>
+        </div>
+        <div class="dl-progress-track"><div id="downloadProgressFill" class="dl-progress-fill"></div></div>
+        <div class="dl-progress-meta">
+          <span id="downloadBytes">0 B / 0 B</span>
+          <span id="downloadFileCount"></span>
+        </div>
+        <p id="downloadCurrentFile" class="dl-current-file"></p>
+        <div id="downloadResultBanner" class="dl-result-banner" hidden></div>
+      </div>
       <div class="download-actions">
-        <form method="dialog"><button class="btn btn-secondary" autofocus>关闭</button></form>
-        <button type="button" id="downloadConfirm" class="btn btn-primary" onclick="startModelDownload()" disabled>确认下载</button>
+        <button id="downloadCloseBtn" type="button" class="btn btn-secondary" onclick="closeDownloadDialog()">关闭</button>
+        <button id="downloadCancelBtn" type="button" class="btn btn-secondary" style="color:var(--danger)" onclick="cancelModelDownload()" hidden>终止下载</button>
+        <button id="downloadRetryBtn" type="button" class="btn btn-secondary" onclick="previewModelDownload()" hidden>重新检查清单</button>
+        <button type="button" id="downloadConfirm" class="btn btn-primary" onclick="handleDownloadConfirm()" disabled>确认下载</button>
       </div>
     </dialog>
 
@@ -1048,6 +1104,15 @@ input[type="text"]:focus,input[type="number"]:focus,select:focus,textarea:focus{
   let checkedModelKey = '';
   const pendingDownloads = new Map();
   let downloadPlan = null, downloadPreviewSequence = 0, downloadStarting = false, downloadCancelling = false;
+  let downloadModalMode = 'list', downloadPollTimer = null, downloadActiveType = '', downloadCompletedJob = null, lastModelJob = {};
+
+  function formatSpeed(bps) {
+    if (!bps || bps <= 0) return '0 B/s';
+    for (const [unit, size] of [['GB/s', 1024**3], ['MB/s', 1024**2], ['KB/s', 1024]]) {
+      if (bps >= size) return `${(bps / size).toFixed(bps >= 10 * size ? 1 : 2)} ${unit}`;
+    }
+    return `${Math.round(bps)} B/s`;
+  }
 
   async function modelDownloadRequest(suffix, payload) {
     const response = await fetch('/api/train/model-download' + suffix, {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(payload)});
@@ -1199,7 +1264,342 @@ input[type="text"]:focus,input[type="number"]:focus,select:focus,textarea:focus{
     modelScanSequence++;
     modelScanRunning = false;
     document.getElementById('modelScanResults').hidden = true;
+    document.getElementById('modelScanProgress').hidden = true;
+    document.getElementById('modelScanDirect').hidden = true;
+    document.getElementById('modelScanToDownload').hidden = true;
     document.getElementById('modelScanRun').disabled = !canPreviewModel;
+  }
+
+  function applyDirectModel(path) {
+    if (!path) return;
+    document.getElementById('modelPathInput').value = path;
+    rememberModelPath();
+    scanReturnToPreview = false;
+    const scanDialog = document.getElementById('modelScanDialog');
+    if (scanDialog.open) scanDialog.close();
+    const dlDialog = document.getElementById('downloadDialog');
+    if (dlDialog.open) {
+      downloadModalMode = 'list';
+      dlDialog.close();
+    }
+    checkedModelKey = '';
+    checkStatus();
+  }
+
+  function openDownloadFromScan() {
+    scanReturnToPreview = true;
+    document.getElementById('modelScanDialog').close();
+  }
+
+  function setDownloadModalMode(mode) {
+    downloadModalMode = mode;
+    document.getElementById('downloadLoadingPane').hidden = mode !== 'loading';
+    document.getElementById('downloadListPane').hidden = mode !== 'list';
+    document.getElementById('downloadProgressPane').hidden = mode !== 'progress' && mode !== 'done';
+    const closeBtn = document.getElementById('downloadCloseBtn');
+    const cancelBtn = document.getElementById('downloadCancelBtn');
+    const retryBtn = document.getElementById('downloadRetryBtn');
+    const confirmBtn = document.getElementById('downloadConfirm');
+    if (mode === 'loading') {
+      closeBtn.hidden = false;
+      closeBtn.textContent = '取消';
+      cancelBtn.hidden = true;
+      retryBtn.hidden = true;
+      confirmBtn.hidden = true;
+    } else if (mode === 'list') {
+      closeBtn.hidden = false;
+      closeBtn.textContent = '关闭';
+      cancelBtn.hidden = true;
+      retryBtn.hidden = true;
+      confirmBtn.hidden = false;
+    } else if (mode === 'progress') {
+      closeBtn.hidden = false;
+      closeBtn.textContent = '后台收起';
+      cancelBtn.hidden = false;
+      cancelBtn.disabled = downloadCancelling;
+      retryBtn.hidden = true;
+      confirmBtn.hidden = true;
+    } else {
+      const st = downloadCompletedJob?.state;
+      closeBtn.hidden = st === 'ready';
+      closeBtn.textContent = '关闭';
+      cancelBtn.hidden = true;
+      retryBtn.hidden = st === 'ready';
+      retryBtn.textContent = '重新检查清单';
+      confirmBtn.hidden = st === 'error' || st === 'cancelled';
+      confirmBtn.disabled = false;
+      confirmBtn.textContent = st === 'partial' ? '确认并刷新' : '确认并刷新模型状态';
+    }
+  }
+
+  function stopDownloadPoll() {
+    if (downloadPollTimer) {
+      clearTimeout(downloadPollTimer);
+      downloadPollTimer = null;
+    }
+  }
+
+  function closeDownloadDialog() {
+    stopDownloadPoll();
+    const dialog = document.getElementById('downloadDialog');
+    if (downloadModalMode === 'done') downloadModalMode = 'list';
+    if (dialog.open) dialog.close();
+  }
+
+  document.getElementById('downloadDialog').addEventListener('cancel', event => {
+    if (downloadModalMode === 'progress' || downloadModalMode === 'done') event.preventDefault();
+  });
+  document.getElementById('downloadDialog').addEventListener('close', () => {
+    stopDownloadPoll();
+  });
+
+  function handleDownloadConfirm() {
+    if (downloadModalMode === 'done') {
+      confirmDownloadResult();
+    } else {
+      startModelDownload();
+    }
+  }
+
+  function confirmDownloadResult() {
+    stopDownloadPoll();
+    const job = downloadCompletedJob;
+    const type = downloadActiveType || document.getElementById('modelTypeInput').value;
+    downloadCompletedJob = null;
+    downloadActiveType = '';
+    pendingDownloads.delete(type);
+    downloadModalMode = 'list';
+    const dialog = document.getElementById('downloadDialog');
+    if (dialog.open) dialog.close();
+    if (job && ['ready', 'partial'].includes(job.state) && job.path) {
+      const selectedType = document.getElementById('modelTypeInput').value;
+      if (selectedType === type) {
+        const pathInput = document.getElementById('modelPathInput');
+        pathInput.value = job.path;
+        rememberModelPath();
+      } else {
+        localStorage.setItem('trainer.path.' + type, job.path);
+      }
+    }
+    checkedModelKey = '';
+    checkStatus();
+  }
+
+  function renderDownloadPlan(type, plan) {
+    const model = document.getElementById('modelTypeInput');
+    const label = Array.from(model.options).find(o => o.value === type)?.textContent || type;
+    document.getElementById('downloadTitle').textContent = label + ' · 模型检查与下载清单';
+    const directory = localStorage.getItem('trainer.downloadFolder.' + type) || '';
+    document.getElementById('downloadDefault').hidden = !directory;
+    document.getElementById('downloadPath').textContent = '保存位置：' + (plan.path || directory || '默认模型目录');
+    const summary = document.getElementById('downloadSummary');
+    const fileList = document.getElementById('downloadFiles');
+    const filesHeader = document.getElementById('downloadFilesHeader');
+    const reuse = document.getElementById('downloadReuse');
+    const confirm = document.getElementById('downloadConfirm');
+    const scanWarnings = document.getElementById('downloadScanWarnings');
+    const dlDirect = document.getElementById('downloadDirect');
+
+    fileList.replaceChildren();
+    reuse.hidden = true;
+    reuse.open = false;
+    reuse.querySelector('ul').replaceChildren();
+    dlDirect.hidden = true;
+    downloadPlan = {...plan, type};
+
+    scanWarnings.textContent = plan.scan_warnings?.length ? plan.scan_warnings.join('；') : '';
+    if (plan.direct_model?.path) {
+      document.getElementById('downloadDirectText').textContent = `已检测到可直用的${plan.direct_model.label || '完整模型'}：${plan.direct_model.path}`;
+      document.getElementById('downloadDirectBtn').onclick = () => applyDirectModel(plan.direct_model.path);
+      dlDirect.hidden = false;
+    }
+
+    const reused = plan.reused || [];
+    summary.textContent = plan.files.length ? `还需下载 ${plan.files.length} 个缺失文件 · 共 ${downloadSize(plan.total)}` : '缺失文件为 0 项，可直接完成配置。';
+    if (reused.length) summary.textContent += ` · 已匹配本地可复用 ${reused.length} 项`;
+    if (plan.existing) summary.textContent += ` · 保存目录已有 ${plan.existing} 项`;
+
+    if (reused.length) {
+      const size = reused.reduce((total, file) => total + file.size, 0);
+      reuse.querySelector('summary').textContent = `已自动复用本地 ${reused.length} 项（约 ${downloadSize(size)}，无需重复下载）`;
+      for (const file of reused) {
+        const row = document.createElement('li');
+        row.textContent = `${file.name}：${file.path}`;
+        reuse.querySelector('ul').append(row);
+      }
+      reuse.hidden = false;
+    }
+
+    filesHeader.hidden = !plan.files.length;
+    for (const file of plan.files) {
+      const row = document.createElement('li');
+      const name = document.createElement('span'), size = document.createElement('span');
+      name.textContent = file.name + (file.replace ? '（替换现有文件）' : '');
+      size.textContent = downloadSize(file.size);
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'btn btn-secondary';
+      button.textContent = '单独下载';
+      button.setAttribute('aria-label', '下载 ' + file.name);
+      button.onclick = () => startModelDownload(file.name);
+      row.append(name, size, button);
+      fileList.append(row);
+    }
+
+    confirm.textContent = plan.files.length ? (reused.length ? '开始复用并下载缺件' : '开始下载全部') : (reused.length ? '立即复用并组装' : '使用这个目录');
+    confirm.disabled = false;
+    setDownloadModalMode('list');
+  }
+
+  function renderDownloadProgress(job) {
+    const phaseLabel = document.getElementById('downloadPhaseLabel');
+    const percentEl = document.getElementById('downloadPercent');
+    const speedEl = document.getElementById('downloadSpeed');
+    const fillEl = document.getElementById('downloadProgressFill');
+    const bytesEl = document.getElementById('downloadBytes');
+    const countEl = document.getElementById('downloadFileCount');
+    const currentEl = document.getElementById('downloadCurrentFile');
+    const bannerEl = document.getElementById('downloadResultBanner');
+
+    const state = job.state || 'running';
+    const phase = job.phase || '';
+    const total = Number(job.total) || 0;
+    const bytes = Number(job.bytes) || 0;
+    const totalFiles = Number(job.total_files) || 0;
+    const doneFiles = Number(job.completed_files) || 0;
+
+    fillEl.classList.remove('is-indeterminate', 'is-done', 'is-error');
+    bannerEl.hidden = true;
+    bannerEl.removeAttribute('data-state');
+
+    if (['ready', 'partial', 'error', 'cancelled'].includes(state)) {
+      downloadCompletedJob = job;
+      setDownloadModalMode('done');
+      if (state === 'ready') {
+        phaseLabel.textContent = '已完成';
+        percentEl.textContent = '100%';
+        speedEl.textContent = '已完成';
+        fillEl.style.width = '100%';
+        fillEl.classList.add('is-done');
+        bytesEl.textContent = total ? `${downloadSize(total)} / ${downloadSize(total)}` : '本地复用组装完成';
+        countEl.textContent = totalFiles ? `已下载 ${totalFiles} / ${totalFiles} 个文件` : '';
+        currentEl.textContent = job.path ? `保存位置：${job.path}` : '';
+        bannerEl.dataset.state = 'ready';
+        bannerEl.textContent = (job.message || '模型已就绪，校验通过。') + ' 请点击下方「确认并刷新模型状态」使配置生效。';
+        bannerEl.hidden = false;
+      } else if (state === 'partial') {
+        phaseLabel.textContent = '单文件已保存';
+        percentEl.textContent = total ? `${Math.min(100, Math.floor(100 * bytes / total))}%` : '100%';
+        speedEl.textContent = '部分完成';
+        fillEl.style.width = total ? `${Math.min(100, Math.floor(100 * bytes / total))}%` : '100%';
+        bytesEl.textContent = total ? `${downloadSize(bytes)} / ${downloadSize(total)}` : '';
+        countEl.textContent = totalFiles ? `完成 ${doneFiles} / ${totalFiles} 个文件` : '';
+        currentEl.textContent = job.path ? `保存位置：${job.path}` : '';
+        bannerEl.dataset.state = 'partial';
+        bannerEl.textContent = `所选文件已下载，底模仍缺其余组件：${job.message || ''}`;
+        bannerEl.hidden = false;
+      } else {
+        phaseLabel.textContent = state === 'cancelled' ? '已终止' : '下载失败';
+        percentEl.textContent = total ? `${Math.min(100, Math.floor(100 * bytes / total))}%` : '0%';
+        speedEl.textContent = state === 'cancelled' ? '已终止' : '已中断';
+        fillEl.style.width = total ? `${Math.min(100, Math.floor(100 * bytes / total))}%` : '100%';
+        fillEl.classList.add('is-error');
+        bytesEl.textContent = total ? `${downloadSize(bytes)} / ${downloadSize(total)}` : '';
+        countEl.textContent = totalFiles ? `已完成 ${doneFiles} / ${totalFiles} 个文件` : '';
+        currentEl.textContent = '';
+        bannerEl.dataset.state = state;
+        bannerEl.textContent = state === 'cancelled' ? '下载已终止，临时文件已清理。' : `处理失败：${job.message || '未知错误'}`;
+        bannerEl.hidden = false;
+      }
+      return;
+    }
+
+    setDownloadModalMode('progress');
+    if (state === 'cancelling') {
+      phaseLabel.textContent = '正在终止并清理';
+      percentEl.textContent = total ? `${Math.min(100, Math.floor(100 * bytes / total))}%` : '…';
+      speedEl.textContent = '正在取消';
+      fillEl.classList.add('is-indeterminate');
+      bytesEl.textContent = total ? `${downloadSize(bytes)} / ${downloadSize(total)}` : '';
+      countEl.textContent = '';
+      currentEl.textContent = '正在中断连接并清理临时文件…';
+      return;
+    }
+    if (state === 'finalizing' || phase === 'finalizing') {
+      phaseLabel.textContent = '正在安装并校验';
+      percentEl.textContent = '100%';
+      speedEl.textContent = '校验中';
+      fillEl.classList.add('is-indeterminate');
+      bytesEl.textContent = total ? `${downloadSize(total)} / ${downloadSize(total)}` : '';
+      countEl.textContent = totalFiles ? `文件 ${doneFiles} / ${totalFiles}` : '';
+      currentEl.textContent = job.message || '正在将文件写入目标目录并校验模型完整性…';
+      return;
+    }
+    if (phase === 'reusing' || phase === 'converting' || total === 0) {
+      phaseLabel.textContent = phase === 'converting' ? '正在转换本地组件' : '正在复用本地文件';
+      const cTotal = Number(job.convert_total) || 0;
+      const cDone = Number(job.convert_done) || 0;
+      percentEl.textContent = cTotal ? `${Math.floor(100 * cDone / cTotal)}%` : '处理中';
+      speedEl.textContent = phase === 'converting' ? '组件转换中' : '本地硬链接';
+      fillEl.classList.add('is-indeterminate');
+      bytesEl.textContent = total ? `待下载 ${downloadSize(total)}` : '本地组装（无需下载）';
+      countEl.textContent = cTotal ? `转换进度 ${cDone} / ${cTotal}` : '';
+      currentEl.textContent = job.message || (job.current_file ? `当前处理：${job.current_file}` : '');
+      return;
+    }
+
+    const pct = Math.min(100, Math.floor(100 * bytes / Math.max(1, total)));
+    phaseLabel.textContent = '正在下载缺失文件';
+    percentEl.textContent = `${pct}%`;
+    speedEl.textContent = formatSpeed(job.speed_bps);
+    fillEl.style.width = `${pct}%`;
+    bytesEl.textContent = `${downloadSize(bytes)} / ${downloadSize(total)}`;
+    countEl.textContent = totalFiles ? `文件 ${Math.min(totalFiles, doneFiles + 1)} / ${totalFiles}` : '';
+    currentEl.textContent = job.current_file ? `当前文件：${job.current_file}` : '';
+  }
+
+  async function pollDownloadModal() {
+    stopDownloadPoll();
+    const dialog = document.getElementById('downloadDialog');
+    const type = downloadActiveType;
+    if (!dialog.open || !type || downloadModalMode !== 'progress') return;
+    try {
+      const query = new URLSearchParams({
+        model_type: type,
+        model_path: modelPathOverride(type),
+      });
+      const res = await fetch('/api/status?' + query);
+      const data = await res.json();
+      if (!dialog.open || downloadActiveType !== type || downloadModalMode !== 'progress') return;
+      const job = data.model_download || {};
+      lastModelJob = job;
+      if (job.state) {
+        renderDownloadProgress(job);
+      }
+      if (downloadModalMode === 'progress') {
+        downloadPollTimer = setTimeout(pollDownloadModal, 600);
+      }
+    } catch (_) {
+      if (dialog.open && downloadActiveType === type && downloadModalMode === 'progress') {
+        downloadPollTimer = setTimeout(pollDownloadModal, 1000);
+      }
+    }
+  }
+
+  function openDownloadOrProgress() {
+    const type = document.getElementById('modelTypeInput').value;
+    if (['running', 'cancelling', 'finalizing'].includes(lastModelJob?.state)) {
+      const model = document.getElementById('modelTypeInput');
+      document.getElementById('downloadTitle').textContent = model.selectedOptions[0].textContent + ' · 下载与组装进度';
+      downloadActiveType = type;
+      downloadCompletedJob = null;
+      renderDownloadProgress(lastModelJob);
+      const dialog = document.getElementById('downloadDialog');
+      if (!dialog.open) dialog.showModal();
+      if (downloadModalMode === 'progress') pollDownloadModal();
+      return;
+    }
+    previewModelDownload();
   }
 
   async function scanModelFoldersNow() {
@@ -1214,8 +1614,12 @@ input[type="text"]:focus,input[type="number"]:focus,select:focus,textarea:focus{
     const type = model.value;
     const dialog = document.getElementById('modelScanDialog');
     const summary = document.getElementById('modelScanSummary');
+    const progress = document.getElementById('modelScanProgress');
     const matches = document.getElementById('modelScanMatches');
     const missing = document.getElementById('modelScanMissing');
+    const directBox = document.getElementById('modelScanDirect');
+    const toDownload = document.getElementById('modelScanToDownload');
+    const runBtn = document.getElementById('modelScanRun');
     const sequence = ++modelScanSequence;
     modelScanRunning = true;
     renderModelScanFolders();
@@ -1223,14 +1627,13 @@ input[type="text"]:focus,input[type="number"]:focus,select:focus,textarea:focus{
     missing.querySelector('ul').replaceChildren();
     missing.hidden = true;
     missing.open = false;
-    summary.textContent = '正在查找并校验本地模型…';
+    directBox.hidden = true;
+    toDownload.hidden = true;
+    progress.hidden = false;
+    summary.textContent = '正在扫描指定文件夹并比对模型清单，大文件校验可能需要几秒…';
     document.getElementById('modelScanResults').hidden = false;
+    runBtn.disabled = true;
     const isCurrent = () => dialog.open && sequence === modelScanSequence;
-    const appendItem = (list, text) => {
-      const item = document.createElement('li');
-      item.textContent = text;
-      list.append(item);
-    };
     try {
       const directory = localStorage.getItem('trainer.downloadFolder.' + type) || undefined;
       const {plan} = await modelDownloadRequest('/preview', {model_type:type, directory, model_path:modelPathOverride(type), scan_folders:scanFolders});
@@ -1239,20 +1642,20 @@ input[type="text"]:focus,input[type="number"]:focus,select:focus,textarea:focus{
         summary.textContent = '当前服务未检查指定文件夹。训练结束后重启画造 Studio，再查找模型。';
         return;
       }
-      summary.textContent = `可复用 ${plan.reused.length} 项 · 保存目录已有 ${plan.existing} 项 · 仍缺 ${plan.files.length} 项`;
-      if (plan.scan_warnings.length) showModelScanMessage(plan.scan_warnings.join('；'));
-      for (const file of plan.reused) appendItem(matches, `${file.name}：${file.path}`);
-      if (plan.files.length) {
-        missing.querySelector('summary').textContent = `缺失文件 · ${downloadSize(plan.total)}`;
-        for (const file of plan.files) appendItem(missing.querySelector('ul'), file.name);
-        missing.hidden = false;
-      }
+      scanReturnToPreview = false;
+      dialog.close();
+      const dlDialog = document.getElementById('downloadDialog');
+      renderDownloadPlan(type, plan);
+      if (!dlDialog.open) dlDialog.showModal();
     } catch (error) {
       if (isCurrent()) summary.textContent = '无法查找模型：' + error.message;
     } finally {
-      if (isCurrent()) {
+      progress.hidden = true;
+      if (dialog.open && sequence === modelScanSequence) {
         modelScanRunning = false;
-        document.getElementById('modelScanRun').disabled = !canPreviewModel;
+        runBtn.disabled = !canPreviewModel;
+      } else {
+        modelScanRunning = false;
       }
     }
   }
@@ -1261,68 +1664,39 @@ input[type="text"]:focus,input[type="number"]:focus,select:focus,textarea:focus{
     const model = document.getElementById('modelTypeInput');
     const type = model.value;
     const dialog = document.getElementById('downloadDialog');
-    const summary = document.getElementById('downloadSummary');
-    const fileList = document.getElementById('downloadFiles');
-    const reuse = document.getElementById('downloadReuse');
-    const confirm = document.getElementById('downloadConfirm');
-    const scanWarnings = document.getElementById('downloadScanWarnings');
     const scanFolders = modelScanFolders();
     const sequence = ++downloadPreviewSequence;
+    stopDownloadPoll();
     downloadPlan = null;
-    document.getElementById('downloadTitle').textContent = model.selectedOptions[0].textContent + ' · 下载清单';
+    downloadCompletedJob = null;
+    downloadActiveType = '';
+    document.getElementById('downloadTitle').textContent = model.selectedOptions[0].textContent + ' · 模型检查与下载清单';
     directory ||= localStorage.getItem('trainer.downloadFolder.' + type) || undefined;
-    document.getElementById('downloadDefault').hidden = !directory;
-    document.getElementById('downloadPath').textContent = '保存位置：' + (directory || '默认模型目录');
-    fileList.replaceChildren();
-    reuse.hidden = true;
-    reuse.open = false;
-    reuse.querySelector('ul').replaceChildren();
-    confirm.disabled = true;
-    confirm.textContent = '下载全部';
-    scanWarnings.textContent = scanFolders.length ? `已指定 ${scanFolders.length} 个文件夹` : '';
-    summary.textContent = type === 'zimage_base' || scanFolders.length ? '正在查找并校验本地模型，首次检查大文件可能需要一点时间…' : '正在读取下载清单…';
+    document.getElementById('downloadLoadingText').textContent = ['zimage_base', 'flux'].includes(type) || scanFolders.length
+      ? '正在搜索本地模型并核对缺失文件，首次校验大文件可能需要几秒…'
+      : '正在获取模型清单并核对缺失文件…';
+    setDownloadModalMode('loading');
     if (!dialog.open) dialog.showModal();
     try {
       const {plan} = await modelDownloadRequest('/preview', {model_type:type, directory, model_path:modelPathOverride(type), scan_folders:scanFolders});
-      if (!dialog.open || sequence !== downloadPreviewSequence) return;
+      if (!dialog.open || sequence !== downloadPreviewSequence || downloadModalMode !== 'loading') return;
       if (scanFolders.length && !Array.isArray(plan.scan_warnings)) {
-        summary.textContent = '当前运行的服务没有检查指定的文件夹。请重启画造 Studio 后再查找模型。';
+        setDownloadModalMode('list');
+        document.getElementById('downloadSummary').textContent = '当前运行的服务没有检查指定的文件夹。请重启画造 Studio 后再查找模型。';
+        document.getElementById('downloadConfirm').disabled = true;
         return;
       }
-      downloadPlan = {...plan, type};
-      if (plan.scan_warnings?.length) scanWarnings.textContent = plan.scan_warnings.join('；');
-      summary.textContent = plan.files.length ? `需下载 ${plan.files.length} 个文件 · 共 ${downloadSize(plan.total)}` : '无需下载。';
-      const reused = plan.reused || [];
-      if (plan.existing) summary.textContent += ` · 保存目录已有 ${plan.existing} 项`;
-      if (reused.length) {
-        const size = reused.reduce((total, file) => total + file.size, 0);
-        reuse.querySelector('summary').textContent = `复用本地 ${reused.length} 项 · ${downloadSize(size)}`;
-        for (const file of reused) {
-          const row = document.createElement('li');
-          row.textContent = `${file.name}：${file.path}`;
-          reuse.querySelector('ul').append(row);
-        }
-        reuse.hidden = false;
-      }
-      document.getElementById('downloadPath').textContent = '保存位置：' + plan.path;
-      for (const file of plan.files) {
-        const row = document.createElement('li');
-        const name = document.createElement('span'), size = document.createElement('span');
-        name.textContent = file.name + (file.replace ? '（替换现有文件）' : '');
-        size.textContent = downloadSize(file.size);
-        const button = document.createElement('button');
-        button.type = 'button';
-        button.className = 'btn btn-secondary';
-        button.textContent = '下载';
-        button.setAttribute('aria-label', '下载 ' + file.name);
-        button.onclick = () => startModelDownload(file.name);
-        row.append(name, size, button);
-        fileList.append(row);
-      }
-      confirm.textContent = plan.files.length ? (reused.length ? '复用并下载缺件' : '下载全部') : '使用这个目录';
-      confirm.disabled = false;
+      renderDownloadPlan(type, plan);
     } catch (error) {
-      if (dialog.open && sequence === downloadPreviewSequence) summary.textContent = '无法读取清单：' + error.message;
+      if (dialog.open && sequence === downloadPreviewSequence && downloadModalMode === 'loading') {
+        setDownloadModalMode('list');
+        document.getElementById('downloadFiles').replaceChildren();
+        document.getElementById('downloadFilesHeader').hidden = true;
+        document.getElementById('downloadReuse').hidden = true;
+        document.getElementById('downloadDirect').hidden = true;
+        document.getElementById('downloadSummary').textContent = '无法读取清单：' + error.message;
+        document.getElementById('downloadConfirm').disabled = true;
+      }
     }
   }
 
@@ -1361,9 +1735,16 @@ input[type="text"]:focus,input[type="number"]:focus,select:focus,textarea:focus{
     const previous = buttons.map(button => button.disabled);
     buttons.forEach(button => button.disabled = true);
     try {
-      await modelDownloadRequest('', {model_type:type, token, filename});
+      const {job} = await modelDownloadRequest('', {model_type:type, token, filename});
       pendingDownloads.set(type, originalPath);
-      dialog.close();
+      downloadActiveType = type;
+      downloadCompletedJob = null;
+      lastModelJob = job || {};
+      document.getElementById('downloadTitle').textContent =
+        (Array.from(document.getElementById('modelTypeInput').options).find(o => o.value === type)?.textContent || type) + ' · 下载与组装进度';
+      renderDownloadProgress(lastModelJob);
+      if (!dialog.open) dialog.showModal();
+      pollDownloadModal();
     } catch (error) {
       document.getElementById('downloadSummary').textContent = '无法开始下载：' + error.message;
     } finally {
@@ -1375,9 +1756,10 @@ input[type="text"]:focus,input[type="number"]:focus,select:focus,textarea:focus{
 
   async function cancelModelDownload() {
     if (downloadCancelling) return;
-    const type = document.getElementById('modelTypeInput').value;
+    const type = downloadActiveType || document.getElementById('modelTypeInput').value;
     downloadCancelling = true;
     document.getElementById('modelCancelDownload').disabled = true;
+    document.getElementById('downloadCancelBtn').disabled = true;
     try {
       await modelDownloadRequest('/cancel', {model_type:type});
       pendingDownloads.delete(type);
@@ -1385,6 +1767,9 @@ input[type="text"]:focus,input[type="number"]:focus,select:focus,textarea:focus{
       alert('无法终止下载：' + error.message);
     } finally {
       downloadCancelling = false;
+      if (document.getElementById('downloadDialog').open && downloadModalMode === 'progress') {
+        pollDownloadModal();
+      }
       await checkStatus();
     }
   }
@@ -1597,7 +1982,11 @@ input[type="text"]:focus,input[type="number"]:focus,select:focus,textarea:focus{
       const hint = document.getElementById('modelHint');
       const errors = data.model_errors || [];
       const job = data.model_download || {};
-      if (['ready', 'partial'].includes(job.state) && pendingDownloads.has(selectedType)) {
+      lastModelJob = job;
+      const modalHoldingResult = document.getElementById('downloadDialog').open
+        && downloadActiveType === selectedType
+        && (downloadModalMode === 'progress' || downloadModalMode === 'done');
+      if (!modalHoldingResult && ['ready', 'partial'].includes(job.state) && pendingDownloads.has(selectedType)) {
         const originalPath = pendingDownloads.get(selectedType);
         pendingDownloads.delete(selectedType);
         if (originalPath === override && job.path !== override) {
@@ -1606,7 +1995,7 @@ input[type="text"]:focus,input[type="number"]:focus,select:focus,textarea:focus{
           checkStatus();
           return;
         }
-      } else if (['error', 'cancelled'].includes(job.state)) pendingDownloads.delete(selectedType);
+      } else if (!modalHoldingResult && ['error', 'cancelled'].includes(job.state)) pendingDownloads.delete(selectedType);
       hint.textContent = errors.length ? errors.slice(0, 8).join('；') : '模型文件检查通过；实际可用性取决于加载结果和显存。';
       hint.parentElement.dataset.ready = String(!errors.length);
       checkedModelKey = key;
@@ -1622,10 +2011,12 @@ input[type="text"]:focus,input[type="number"]:focus,select:focus,textarea:focus{
       cancel.disabled = downloadCancelling || job.state === 'cancelling';
       download.hidden = !data.can_download || (!errors.length && !downloading);
       download.style.display = download.hidden ? 'none' : '';
-      download.disabled = downloading || trainingBusy;
+      download.disabled = trainingBusy;
       download.textContent = job.state === 'error' ? '重试下载' : '下载缺失文件';
       if (downloading) {
-        download.textContent = job.state === 'cancelling' ? '正在终止并清理…' : job.state === 'finalizing' ? '正在安装并检查…' : `下载中 ${Math.floor(100 * job.bytes / Math.max(1, job.total))}%`;
+        if (job.message) hint.textContent = job.message;
+        const speedSuffix = job.phase === 'downloading' && job.speed_bps > 0 ? ` · ${formatSpeed(job.speed_bps)}` : '';
+        download.textContent = job.state === 'cancelling' ? '正在终止并清理…' : job.state === 'finalizing' ? '正在安装并检查…' : job.message ? '正在复用组件（查看详情）' : `下载中 ${Math.floor(100 * job.bytes / Math.max(1, job.total))}%${speedSuffix}`;
       } else if (errors.length && job.state === 'cancelled') {
         hint.textContent = '已终止下载，本次下载的文件已清理。';
       } else if (errors.length && job.state === 'error') {

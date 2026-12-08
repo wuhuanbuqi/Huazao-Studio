@@ -1,11 +1,11 @@
 <div align="center">
 
-# ✳ 画造 Studio（Huazao Studio）`v1.0.0`
+# ✳ 画造 Studio（Huazao Studio）`v1.0.1`
 
 **专为设计师打造的「极速批量炼丹 + 有规律多 LoRA 混抽」AI 设计抽卡工作台**  
 **RTX 4090 仅需 1-3 张图、10 分钟练出一个设计特征 LoRA · 让灵感抽卡可控制、可复现、可批量落地**
 
-![Version](https://img.shields.io/badge/Version-v1.0.0-6a5af9)
+![Version](https://img.shields.io/badge/Version-v1.0.1-6a5af9)
 ![Platform](https://img.shields.io/badge/Platform-Windows-0078D6)
 ![License](https://img.shields.io/badge/License-非商业学习交流-orange)
 
@@ -13,9 +13,24 @@
 
 ---
 
-## 📦 立即下载（v1.0.0 完整整合包）
+## 🆕 更新日志（v1.0.1）
 
-> **首次使用请直接从下方网盘下载完整工作台整合包**（本 GitHub 仓库仅存放源码与后续一键更新补丁，完整运行环境、便携 Python、`qwen3.8` 27B 量化模型及训练底模均已打包在网盘内；后续还会持续增加其他网盘/分发渠道）：
+> 已有旧版本整合包的用户无需重新下载网盘大包，直接双击根目录的 **`一键更新.bat`** 即可无损升级到 `v1.0.1`！
+
+- **跨目录模型自动搜索与组件级复用**：在训练页「查找已有模型」中只需指定任意 ComfyUI `models` 目录（或外置模型库），即可自动识别并复用：
+  - **FLUX.1-dev 整合单文件**（如 `flux1-dev-fp8.safetensors`，支持原地直接使用、零下载零复制，自动排除 Nunchaku INT4 与 `kontext`/`fill`/`schnell` 等非 Dev 变体）；
+  - **ComfyUI 通用单组件权重**（如 `ae.safetensors`、`clip_l.safetensors`、`t5xxl_fp16.safetensors`、`flux1-dev.safetensors`）及画造自带的 `tokenizer` / `scheduler` 配置，自动按需转换为训练目录组件，**仅下载真正缺失的文件**；
+  - Z-Image Base 同步支持直接复用本地 `ae.safetensors` VAE 权重。
+- **查找与下载弹窗交互升级**：
+  - 点击「查找模型」或打开清单时展示**动态搜索进度条**，查找完成后**直接跳转展示具体缺失文件清单**；
+  - 点击下载/组装后弹窗保持开启并切换为**实时进度视图**（进度条、百分比、**实时下载网速**、已下载/总大小、文件计数及当前组件/文件名），支持后台收起与随时终止；
+  - 任务全部校验完成后停留在弹窗提示结果，用户点击 **「确认并刷新模型状态」** 后自动回填目录并刷新校验状态。
+
+---
+
+## 📦 立即下载（基础整合包 + 一键更新至 v1.0.1）
+
+> **首次使用请先从下方网盘下载基础整合包，随后双击 `一键更新.bat` 即可更新至最新 `v1.0.1`**（本 GitHub 仓库仅存放源码与一键更新补丁，完整运行环境、便携 Python、`qwen3.8` 27B 量化模型及训练底模均已打包在网盘内；后续还会持续增加其他网盘/分发渠道）：
 
 - **百度网盘下载链接**：[点击前往百度网盘下载 Huazao-Studio v1.0.0](https://pan.baidu.com/s/11DwzAyh8G3F4ll6qkdmSEg?pwd=6666)
 - **提取码**：`6666`
@@ -107,7 +122,7 @@
 
 ---
 
-## ⚙️ 部署要求与快速启动（v1.0.0）
+## ⚙️ 部署要求与快速启动（v1.0.1）
 
 ### 前置部署要求
 - **本机需要已安装有一个 ComfyUI**：画造 Studio 的生图、混抽、ControlNet、修图与高清放大均由本地 ComfyUI 驱动。

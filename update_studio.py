@@ -147,7 +147,7 @@ def online_update(target_root: Path) -> int:
 
 def pack_patch(source_root: Path, version: str, out_path: Path = None) -> Path:
     source_root = Path(source_root).resolve()
-    version = str(version).strip() or "v1.0.0"
+    version = str(version).strip() or "v1.0.1"
     if out_path is None:
         out_path = source_root.parent / f"Huazao-Studio-{version}-更新补丁.zip"
     else:

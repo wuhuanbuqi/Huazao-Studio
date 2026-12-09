@@ -65,7 +65,7 @@ _LAUNCH_NOTICE_LINES = (
     "=" * 68,
 )
 _LAUNCH_NOTICE_TEXT = "\n".join(_LAUNCH_NOTICE_LINES)
-_NOTICE_DIGEST = "ce554ece9bf529340530a5bcbb9dc097f20995edbbb3c0c9d3ca1553790bd5e4"
+_NOTICE_DIGEST = "6c44605edaa71829bb67e245cc82805c775e4e1d79aa6f200f8e0c90827c0929"
 
 
 def _verify_release_integrity():

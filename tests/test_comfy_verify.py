@@ -107,6 +107,40 @@ class ComfySelectAndVerifyTests(unittest.TestCase):
         self.assertTrue(result['success'])
         self.assertEqual(len(result['installations']), 2)
 
+    def test_stop_comfy_rejects_active_batch(self):
+        with patch.object(comfy, '_active_batch', 'job-1'), \
+                patch.object(comfy, 'training_active', return_value=False), \
+                patch.object(comfy, '_managed_comfy', object()), \
+                patch.object(comfy, '_start_lock'):
+            with self.assertRaisesRegex(RuntimeError, '生图任务正在运行'):
+                comfy.stop_comfy()
+
+    def test_stop_comfy_stops_managed_process_and_preserves_selected_root(self):
+        from unittest.mock import MagicMock
+
+        process = MagicMock()
+        process.poll.return_value = None
+        process.wait.return_value = 0
+        root = Path('D:/AI/ComfyA')
+        with patch.object(comfy, '_active_batch', None), \
+                patch.object(comfy, 'training_active', return_value=False), \
+                patch.object(comfy, '_managed_comfy', process), \
+                patch.object(comfy, 'COMFY_ROOT', root), \
+                patch.object(comfy, '_start_lock'), \
+                patch.object(comfy, '_comfy_lifetime_lock'), \
+                patch.object(comfy, '_comfy_lifetime') as lifetime, \
+                patch.object(comfy, 'request', return_value={'queue_running': [], 'queue_pending': []}):
+            result = comfy.stop_comfy()
+            self.assertEqual(comfy.COMFY_ROOT, root)
+            self.assertIsNone(comfy._managed_comfy)
+
+        self.assertTrue(result['success'])
+        self.assertIn('设置', result['message'])
+        lifetime.close.assert_called_once()
+        process.terminate.assert_called_once()
+        process.wait.assert_called_once_with(timeout=8)
+        self.assertIsInstance(comfy._comfy_lifetime, comfy.ExitStack)
+
 
 if __name__ == '__main__':
     unittest.main()

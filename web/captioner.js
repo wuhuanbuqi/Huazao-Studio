@@ -47,7 +47,7 @@
           <div class="cap-section">
             <div class="field-head">
               <label>2. 确认触发词（自动顺延）</label>
-              <button type="button" class="text-btn" id="capClearBrand">清空品牌</button>
+              <div><button type="button" class="text-btn" id="capManagePrefixes" title="管理自定义前缀" aria-label="管理自定义前缀">⚙</button> <button type="button" class="text-btn" id="capClearBrand">清空品牌</button></div>
             </div>
             <div class="cap-field" style="margin-top:0">
               <label>车型前缀</label>
@@ -65,28 +65,29 @@
             </div>
             <div class="cap-grid-2">
               <div>
-                <label for="capBrandInput" style="display:block;font-size:11px;color:var(--muted);margin-bottom:5px">品牌名称</label>
+                <label for="capBrandInput">品牌名称</label>
                 <input id="capBrandInput" list="capBrandList" placeholder="如：法拉利 / 奥迪" autocomplete="off">
                 <datalist id="capBrandList"></datalist>
               </div>
               <div>
-                <label for="capPinyinInput" style="display:block;font-size:11px;color:var(--muted);margin-bottom:5px">品牌拼音首字母</label>
+                <label for="capPinyinInput">品牌拼音首字母</label>
                 <input id="capPinyinInput" placeholder="如：FLL / AD" maxlength="10" autocomplete="off" spellcheck="false">
               </div>
             </div>
             <div class="cap-trigger-preview" id="capTriggerPreview" data-state="idle">
               <div class="cap-trigger-input-row">
-                <span style="font-size:11px;color:var(--muted);white-space:nowrap">最终触发词</span>
+                <span class="cap-trigger-label">最终触发词</span>
                 <input id="capTriggerInput" type="text" placeholder="选品牌自动顺延，或直接输入如 JFLL04" autocomplete="off" spellcheck="false">
               </div>
               <div class="cap-trigger-hint" id="capTriggerHint">选择或输入品牌后，将按登记表自动顺延下一编号；也可直接修改。</div>
             </div>
+            <div id="capGroupTriggers" class="cap-group-triggers" hidden></div>
           </div>
 
           <div class="cap-section">
             <div class="field-head"><label>3. 打标引擎（特征隔离）</label></div>
             <div class="cap-seg" id="capEngineModes">
-              <button type="button" class="size-btn active" data-engine="api">在线视觉 API</button>
+              <button type="button" class="size-btn active" data-engine="api">API调用</button>
               <button type="button" class="size-btn" data-engine="local">本地模型</button>
             </div>
 
@@ -212,6 +213,34 @@
   let activeJobId = '';
   let pollTimer = null;
   let busy = false;
+  let suggestionVersion = 0;
+  let customPrefixes = [];
+  let groupSettings = new Map();
+  try { customPrefixes = JSON.parse(localStorage.getItem('captioner.prefixes') || '[]'); if (!Array.isArray(customPrefixes)) customPrefixes = []; } catch { customPrefixes = []; }
+
+  function renderPrefixes() {
+    el('capVehicleTypes').querySelectorAll('[data-saved-prefix]').forEach(node => node.remove());
+    for (const item of customPrefixes) {
+      const button = document.createElement('button');
+      button.type = 'button'; button.className = 'size-btn'; button.dataset.savedPrefix = item.prefix;
+      button.textContent = item.prefix + (item.label ? ' ' + item.label : '');
+      button.addEventListener('click', () => {
+        vehicleType = 'CUSTOM'; el('capCustomPrefix').value = item.prefix; el('capCustomPrefixLabel').value = item.label || '';
+        el('capVehicleTypes').querySelectorAll('[data-vtype]').forEach(b => b.classList.toggle('active', b.dataset.vtype === 'CUSTOM'));
+        el('capCustomPrefixWrap').hidden = false; triggerEditedManually = false; refreshTriggerSuggestion();
+      });
+      el('capVehicleTypes').insertBefore(button, el('capVehicleTypes').querySelector('[data-vtype="CUSTOM"]'));
+    }
+  }
+  function rememberPrefix() {
+    if (vehicleType !== 'CUSTOM') return;
+    const prefix = activeVehicleType(), label = activeVehicleLabel();
+    if (!/^[A-Z]{1,8}$/.test(prefix)) return;
+    customPrefixes = customPrefixes.filter(item => item.prefix !== prefix);
+    customPrefixes.push({prefix, label});
+    localStorage.setItem('captioner.prefixes', JSON.stringify(customPrefixes));
+    renderPrefixes();
+  }
 
   const savedVisionModel = localStorage.getItem('captioner.visionModel');
   if (savedVisionModel) el('capVisionModel').value = savedVisionModel;
@@ -355,6 +384,7 @@
     const quick = el('capQuickFolder');
     const prevQuick = quick.value;
     quick.replaceChildren(new Option('快捷选择 input/ 下子文件夹…', ''));
+    if (infoData.input_dir) quick.append(new Option('input/ 全部素材', infoData.input_dir));
     for (const sub of infoData.input_subfolders || []) {
       quick.append(new Option(sub.name, sub.path));
     }
@@ -373,8 +403,8 @@
     try {
       infoData = await api('/api/caption/info');
       renderInfo();
-      if (!currentFolder && infoData.input_subfolders?.length) {
-        const first = infoData.input_subfolders[0].path;
+      if (!currentFolder && infoData.input_dir) {
+        const first = infoData.input_dir;
         el('capFolder').value = first;
         el('capQuickFolder').value = first;
         await scanCurrentFolder(first);
@@ -386,6 +416,7 @@
   }
 
   async function refreshTriggerSuggestion() {
+    const version = ++suggestionVersion;
     const preview = el('capTriggerPreview');
     const trigInput = el('capTriggerInput');
     const hint = el('capTriggerHint');
@@ -397,6 +428,7 @@
         method: 'POST', headers: {'Content-Type': 'application/json'},
         body: JSON.stringify({vehicle_type: vtype, brand, pinyin}),
       });
+      if (version !== suggestionVersion) return;
       if (res.pinyin && !el('capPinyinInput').matches(':focus') && (!pinyin || (res.matched_brand && !res.is_new_brand))) {
         el('capPinyinInput').value = res.pinyin;
       }
@@ -415,6 +447,7 @@
         preview.dataset.state = triggerConflict ? 'conflict' : (currentTrigger ? 'ok' : 'idle');
       }
     } catch (err) {
+      if (version !== suggestionVersion) return;
       if (!triggerEditedManually) {
         currentTrigger = '';
         triggerConflict = false;
@@ -478,7 +511,7 @@
           <div class="cap-card-head">
             <div>
               <span class="cap-card-name">${escapeHtml(item.filename)}</span>
-              <span class="cap-card-meta">${item.width && item.height ? ` · ${item.width}×${item.height}` : ''} · ${escapeHtml(item.txt_name)}</span>
+              <span class="cap-card-meta">${escapeHtml(item.group_name || '')}${item.width && item.height ? ` · ${item.width}×${item.height}` : ''} · ${escapeHtml(item.txt_name)}</span>
             </div>
             <div class="cap-card-btns">
               <span class="cap-badge" data-state="${stateKey}">${stateText}</span>
@@ -532,10 +565,71 @@
         dirty: false,
         running: false,
       }));
+      groupSettings = new Map();
+      renderGroupTriggers();
       renderCards();
       setStatus(`已扫描 ${images.length} 张图片（${data.folder_name}）`);
     } catch (err) {
       setStatus('扫描失败：' + err.message, true);
+    }
+  }
+
+  function renderGroupTriggers() {
+    const container = el('capGroupTriggers');
+    const groups = new Map();
+    images.forEach(item => {
+      if (!groups.has(item.group)) groups.set(item.group, {name:item.group_name, items:[]});
+      groups.get(item.group).items.push(item);
+    });
+    container.hidden = groups.size <= 1;
+    container.replaceChildren();
+    if (groups.size <= 1) return;
+    const note = document.createElement('p');
+    note.className = 'cap-group-note';
+    note.textContent = '为每个文件夹设置车型前缀和品牌，自动顺延触发词。';
+    container.append(note);
+    for (const [path, group] of groups) {
+      const row = document.createElement('div');
+      row.className = 'cap-group-row';
+      const name = document.createElement('span');
+      name.textContent = `${group.name} · ${group.items.length} 张`;
+      const input = document.createElement('input');
+      input.dataset.group = path;
+      input.placeholder = '填写此文件夹的触发词';
+      input.maxLength = 80;
+      input.setAttribute('aria-label', group.name + ' 触发词');
+      const existing = group.items.map(item => (item.caption || '').split(/[,，\n]/)[0].trim()).filter(Boolean);
+      if (existing.length && existing.every(value => value === existing[0])) input.value = existing[0];
+      const settings = document.createElement('details');
+      settings.className = 'cap-group-settings';
+      const summary = document.createElement('summary');
+      summary.title = '设置前缀和品牌'; summary.setAttribute('aria-label', group.name + ' 设置前缀和品牌');
+      summary.textContent = '⚙';
+      const fields = document.createElement('div'); fields.className = 'cap-group-settings-fields';
+      const prefix = document.createElement('select'); prefix.setAttribute('aria-label', group.name + ' 车型前缀');
+      for (const [value, label] of [['J','J 轿车/跑车'], ['S','S SUV'], ['M','M MPV'], ['K','K 卡车'], ...customPrefixes.map(item => [item.prefix, item.prefix + ' ' + (item.label || '')])]) prefix.add(new Option(label, value));
+      const brand = document.createElement('input'); brand.placeholder = '品牌名称'; brand.setAttribute('list', 'capBrandList');
+      const initials = document.createElement('input'); initials.placeholder = '品牌拼音首字母（可选）';
+      const generate = document.createElement('button'); generate.type = 'button'; generate.className = 'outline'; generate.textContent = '生成顺延词';
+      generate.onclick = async () => {
+        try {
+          const result = await api('/api/caption/suggest-trigger', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({vehicle_type:prefix.value, brand:brand.value.trim(), pinyin:initials.value.trim()})});
+          if (!result.trigger) throw Error(result.message || '请输入品牌');
+          const used = new Set([...groupSettings.entries()].filter(([key, value]) => key !== path && value.pinyin === result.pinyin).map(([, value]) => value.number));
+          let number = result.number; while (used.has(number)) number++;
+          input.value = result.vehicle_type + result.pinyin + String(number).padStart(2, '0');
+          groupSettings.set(path, {enabled:true, folder:path, brand:result.matched_brand || brand.value.trim() || result.pinyin, pinyin:result.pinyin, number, vehicle_type:result.vehicle_type, dataset_name:group.name});
+          initials.value = result.pinyin; settings.open = false;
+        } catch (error) { setStatus('无法生成触发词：' + error.message, true); }
+      };
+      prefix.addEventListener('change', () => { if (brand.value.trim() || initials.value.trim()) generate.click(); });
+      brand.addEventListener('change', () => { if (brand.value.trim()) { initials.value = ''; generate.click(); } });
+      initials.addEventListener('change', () => { if (initials.value.trim()) generate.click(); });
+      input.addEventListener('input', () => groupSettings.delete(path));
+      fields.append(prefix, brand, initials, generate); settings.append(summary, fields);
+      const head = document.createElement('div'); head.className = 'cap-group-head'; head.append(name, settings);
+      row.append(head, input);
+      container.append(row);
     }
   }
 
@@ -546,7 +640,7 @@
       .map(x => ({path: x.path, caption: x.draft.trim()}));
     if (!payloadItems.length) { setStatus('没有非空标签可保存', true); return; }
     let registry_update = null;
-    if (updateReg && el('capUpdateRegistry').checked && suggestedInfo?.pinyin && suggestedInfo?.number) {
+    if (updateReg && el('capGroupTriggers').hidden && el('capUpdateRegistry').checked && suggestedInfo?.pinyin && suggestedInfo?.number) {
       registry_update = {
         enabled: true,
         brand: suggestedInfo.brand,
@@ -560,8 +654,9 @@
     try {
       const res = await api('/api/caption/save', {
         method: 'POST', headers: {'Content-Type': 'application/json'},
-        body: JSON.stringify({folder: currentFolder, items: payloadItems, registry_update}),
+        body: JSON.stringify({folder: currentFolder, items: payloadItems, registry_update, registry_updates: updateReg && el('capUpdateRegistry').checked ? [...groupSettings.entries()].filter(([path]) => subset.some(item => item.group === path && (item.draft || '').trim())).map(([, value]) => value) : []}),
       });
+      rememberPrefix();
       for (const item of subset) {
         if ((item.draft || '').trim()) {
           item.saved_text = item.draft.trim();
@@ -656,19 +751,26 @@
       el('capFolder').focus();
       return;
     }
-    if (!currentTrigger) {
+    const groupInputs = [...el('capGroupTriggers').querySelectorAll('input')];
+    const multiGroup = !el('capGroupTriggers').hidden;
+    const targetGroups = new Set(images.filter(item => targetPaths.includes(item.path) && !(skipExisting && item.has_txt)).map(item => item.group));
+    if (multiGroup) {
+      const missing = groupInputs.find(input => targetGroups.has(input.dataset.group) && !input.value.trim());
+      if (missing) { setStatus('请先确认各素材文件夹的触发词', true); missing.focus(); return; }
+    }
+    if (!multiGroup && !currentTrigger) {
       setStatus('请先输入品牌/拼音首字母以自动顺延触发词，或直接在「最终触发词」输入框填写', true);
       el('capBrandInput').focus();
       return;
     }
-    if (triggerConflict) {
+    if (!multiGroup && triggerConflict) {
       setStatus('当前触发词编号与登记表冲突，请修改触发词后再打标', true);
       el('capTriggerInput').focus();
       return;
     }
     const autoSave = el('capAutoSave').checked;
     let registry_update = null;
-    if (autoSave && el('capUpdateRegistry').checked && suggestedInfo?.pinyin && suggestedInfo?.number) {
+    if (!multiGroup && autoSave && el('capUpdateRegistry').checked && suggestedInfo?.pinyin && suggestedInfo?.number) {
       registry_update = {
         enabled: true,
         brand: suggestedInfo.brand,
@@ -682,12 +784,14 @@
     const payload = {
       folder: currentFolder,
       trigger: currentTrigger,
+      ...(multiGroup ? {group_triggers:Object.fromEntries(groupInputs.filter(input => targetGroups.has(input.dataset.group)).map(input => [input.dataset.group, input.value.trim()]))} : {}),
       engine,
       use_vision: el('capUseVision').checked,
       vision_model: el('capVisionModel').value.trim(),
       skip_existing: skipExisting,
       auto_save: autoSave,
       registry_update,
+      registry_updates: multiGroup && autoSave && el('capUpdateRegistry').checked ? [...groupSettings.entries()].filter(([path]) => targetGroups.has(path)).map(([, value]) => value) : [],
       images: targetPaths,
     };
     setStatus('正在启动打标任务…');
@@ -696,6 +800,7 @@
         method: 'POST', headers: {'Content-Type': 'application/json'},
         body: JSON.stringify(payload),
       });
+      rememberPrefix();
       busy = true;
       activeJobId = res.job_id;
       const targetSet = new Set(targetPaths);
@@ -711,6 +816,34 @@
   }
 
   // Event wiring
+  const prefixDialog = document.createElement('dialog');
+  prefixDialog.className = 'dialog';
+  prefixDialog.innerHTML = '<div class="dialog-content"><div class="section-head"><h2>管理自定义前缀</h2><button type="button" class="text-btn" aria-label="关闭">✕</button></div><div class="cap-prefix-list"></div></div>';
+  document.body.append(prefixDialog);
+  prefixDialog.querySelector('button').addEventListener('click', () => prefixDialog.close());
+  function renderPrefixManager() {
+    const list = prefixDialog.querySelector('.cap-prefix-list');
+    list.replaceChildren();
+    if (!customPrefixes.length) { list.textContent = '暂无已保存的前缀'; return; }
+    customPrefixes.forEach(item => {
+      const row = document.createElement('div'); row.className = 'cap-prefix-item';
+      const name = document.createElement('span'); name.textContent = item.prefix + (item.label ? ' ' + item.label : '');
+      const remove = document.createElement('button'); remove.type = 'button'; remove.className = 'text-btn'; remove.textContent = '删除';
+      remove.addEventListener('click', () => {
+        customPrefixes = customPrefixes.filter(entry => entry.prefix !== item.prefix);
+        localStorage.setItem('captioner.prefixes', JSON.stringify(customPrefixes));
+        if (activeVehicleType() === item.prefix && vehicleType === 'CUSTOM') {
+          el('capCustomPrefix').value = ''; el('capCustomPrefixLabel').value = '';
+          localStorage.removeItem('captioner.customPrefix'); localStorage.removeItem('captioner.customPrefixLabel');
+          refreshTriggerSuggestion();
+        }
+        renderPrefixes(); renderPrefixManager();
+      });
+      row.append(name, remove); list.append(row);
+    });
+  }
+  el('capManagePrefixes').addEventListener('click', () => { renderPrefixManager(); prefixDialog.showModal(); });
+  renderPrefixes();
   nav.addEventListener('click', () => {
     document.querySelectorAll('.nav[data-view]').forEach(b => b.classList.toggle('active', b === nav));
     document.querySelector('#app').style.display = 'none';
@@ -776,6 +909,7 @@
     refreshTriggerSuggestion();
   });
   el('capBrandInput').addEventListener('input', () => {
+    el('capPinyinInput').value = '';
     triggerEditedManually = false;
     refreshTriggerSuggestion();
   });

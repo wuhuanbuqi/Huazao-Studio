@@ -9,6 +9,27 @@ class ImageToImageTests(unittest.TestCase):
         self.payload = dict(prompt='test', width=768, height=1024, mode='img2img',
                             source_image='huazao_edit_' + 'a' * 32 + '.png', denoise=0.55)
 
+    @patch.object(comfy, '_controlnet_models', return_value=['control.safetensors'])
+    @patch.object(comfy, 'sampler_options', return_value={'samplers': ['euler'], 'schedulers': ['normal']})
+    @patch.object(comfy, 'list_loras', return_value=[])
+    def test_controlnet_accepts_arbitrary_dimensions_and_preserves_output_size(self, _loras, _samplers, _models):
+        controlnet = {'image': 'huazao_edit_' + 'a' * 32 + '.png', 'model': 'control.safetensors',
+                      'skip_preprocess': True}
+        graph, _, _ = comfy.build_graph(dict(model='flux', prompt='test', width=1001, height=777,
+                                            controlnet=controlnet))
+        self.assertEqual((graph['latent']['inputs']['width'], graph['latent']['inputs']['height']), (1008, 784))
+        self.assertEqual((graph['final_size']['inputs']['width'], graph['final_size']['inputs']['height']), (1001, 777))
+        self.assertEqual(graph['final_size']['inputs']['image'], ['decode', 0])
+        self.assertEqual(graph['save']['inputs']['images'], ['final_size', 0])
+        self.assertEqual(graph['sample']['inputs']['positive'], ['cn_apply', 0])
+
+        graph, _, _ = comfy.build_graph(dict(model='flux', prompt='test', width=1001, height=777,
+                                             controlnet={'enabled': False}))
+        self.assertEqual(graph['save']['inputs']['images'], ['final_size', 0])
+        graph, _, _ = comfy.build_graph(dict(self.payload, model='flux', width=1001, height=777))
+        self.assertEqual((graph['source_size']['inputs']['width'], graph['source_size']['inputs']['height']), (1008, 784))
+        self.assertEqual((graph['final_size']['inputs']['width'], graph['final_size']['inputs']['height']), (1001, 777))
+
     @patch.object(comfy, 'sampler_options', return_value={'samplers': ['euler'], 'schedulers': ['normal']})
     @patch.object(comfy, 'list_loras', return_value=[])
     def test_image_modes_encode_source_instead_of_blank_latent(self, _loras, _samplers):

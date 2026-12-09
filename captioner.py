@@ -16,6 +16,10 @@ from concurrent.futures import CancelledError
 from pathlib import Path
 
 from PIL import Image, ImageOps
+try:
+    from text_unidecode import unidecode
+except ImportError:
+    unidecode = None
 
 import comfy_generation
 import glm_config
@@ -202,6 +206,9 @@ def suggest_trigger(vehicle_type='J', brand='', pinyin=''):
     reg = load_registry()
     row = _find_brand_row(reg['rows'], brand=brand, pinyin=pinyin)
     py = row['pinyin'] if row else re.sub(r'[^A-Za-z]', '', pinyin or '').upper()
+    if not py and brand and unidecode:
+        py = ''.join(unidecode(char).strip()[:1] for char in brand if char.isalnum())
+        py = re.sub(r'[^A-Za-z]', '', py).upper()[:10]
     if not vtype:
         return {
             'trigger': '',
@@ -371,8 +378,11 @@ def scan_folder(folder):
         raise ValueError(f'素材目录不存在：{raw}')
     root = root.resolve()
     images = []
-    for p in sorted(root.iterdir(), key=_natural_key):
+    directories = [root] + sorted((p for p in root.iterdir() if p.is_dir() and not p.name.startswith('.')), key=_natural_key)
+    for p in (image for directory in directories for image in sorted(directory.iterdir(), key=_natural_key)):
         if not p.is_file() or p.suffix.casefold() not in IMAGE_EXTS:
+            continue
+        if not p.resolve().is_relative_to(root):
             continue
         txt_path = p.with_suffix('.txt')
         caption = ''
@@ -388,6 +398,8 @@ def scan_folder(folder):
             pass
         images.append({
             'path': str(p),
+            'group': str(p.parent),
+            'group_name': p.parent.name,
             'filename': p.name,
             'txt_name': txt_path.name,
             'caption': caption,
@@ -431,7 +443,7 @@ def clean_caption(text, trigger=''):
     return line
 
 
-def save_captions(folder, items, registry_update=None):
+def save_captions(folder, items, registry_update=None, registry_updates=None):
     raw_folder = str(folder or '').strip().strip('"')
     if not raw_folder:
         raise ValueError('请先选择素材目录')
@@ -468,6 +480,9 @@ def save_captions(folder, items, registry_update=None):
             registry_update.get('vehicle_type', ''),
             registry_update.get('vehicle_label', ''),
         )
+    for entry in registry_updates or []:
+        if isinstance(entry, dict) and entry.get('enabled') and any(str(Path(path).parent) == entry.get('folder') for path in saved):
+            reg_data = update_registry(entry.get('brand', ''), entry.get('pinyin', ''), entry.get('number', 0), entry.get('dataset_name', ''), entry.get('vehicle_type', ''), entry.get('vehicle_label', ''))
     return {'success': True, 'saved_count': len(saved), 'saved': saved, 'registry': reg_data}
 
 
@@ -699,7 +714,13 @@ def start_job(data):
     if not isinstance(data, dict):
         raise ValueError('请求参数无效')
     trigger = str(data.get('trigger') or '').strip()
-    if not trigger or len(trigger) > 80:
+    group_triggers = data.get('group_triggers')
+    if group_triggers is not None and (not isinstance(group_triggers, dict) or any(
+        not isinstance(k, str) or not isinstance(v, str) or not v.strip() or len(v.strip()) > 80
+        for k, v in group_triggers.items()
+    )):
+        raise ValueError('请为每个素材文件夹确认有效的触发词')
+    if group_triggers is None and (not trigger or len(trigger) > 80):
         raise ValueError('请先确认有效的触发词')
     raw_folder = str(data.get('folder') or '').strip().strip('"')
     if not raw_folder:
@@ -716,18 +737,26 @@ def start_job(data):
     auto_save = bool(data.get('auto_save', False))
     vision_model = str(data.get('vision_model') or '').strip()
     registry_update = data.get('registry_update')
+    registry_updates = data.get('registry_updates', [])
+    if not isinstance(registry_updates, list) or any(not isinstance(entry, dict) for entry in registry_updates):
+        raise ValueError('登记表参数无效')
 
     req_images = data.get('images')
     if not isinstance(req_images, list) or not req_images:
         raise ValueError('没有可打标的图片')
     targets = []
+    triggers_by_image = {}
     for raw in req_images:
         p = Path(str(raw)).resolve()
         if not p.is_relative_to(root) or p.suffix.casefold() not in IMAGE_EXTS or not p.is_file():
             raise ValueError(f'图片不在所选素材目录内：{raw}')
         if skip_existing and p.with_suffix('.txt').is_file() and p.with_suffix('.txt').read_text(encoding='utf-8-sig', errors='replace').strip():
             continue
+        image_trigger = group_triggers.get(str(p.parent), '').strip() if group_triggers is not None else trigger
+        if not image_trigger:
+            raise ValueError(f'请确认文件夹 {p.parent.name} 的触发词')
         targets.append(p)
+        triggers_by_image[str(p)] = image_trigger
     if not targets:
         raise ValueError('所选图片均已有标签，如需重打请取消勾选「跳过已有标签」')
 
@@ -782,7 +811,7 @@ def start_job(data):
                         raise CancelledError()
                     with _jobs_lock:
                         job.update(phase=f'在线视觉 API 打标中（{idx + 1}/{len(targets)}）', current_file=img_path.name)
-                    cap = _caption_with_api_vision(img_path, trigger, api_cfg)
+                    cap = _caption_with_api_vision(img_path, triggers_by_image[str(img_path)], api_cfg)
                     if auto_save and cap:
                         img_path.with_suffix('.txt').write_text(cap + '\n', encoding='utf-8')
                     with _jobs_lock:
@@ -819,7 +848,7 @@ def start_job(data):
                                 job.update(phase=f'API 特征隔离精修（{idx + 1}/{len(targets)}）', current_file=img_path.name)
                             cap = _isolate_with_text_llm(
                                 api_cfg['api_url'], api_cfg['_key'], api_cfg['model'],
-                                raw_map.get(str(img_path), ''), trigger, local=False,
+                                raw_map.get(str(img_path), ''), triggers_by_image[str(img_path)], local=False,
                             )
                             if auto_save and cap:
                                 img_path.with_suffix('.txt').write_text(cap + '\n', encoding='utf-8')
@@ -843,7 +872,7 @@ def start_job(data):
                                     job.update(phase=f'Qwen3.8-27B 特征隔离精修（{idx + 1}/{len(targets)}）', current_file=img_path.name)
                                 cap = _isolate_with_text_llm(
                                     base_url, '', local_prompt.MODEL_ID,
-                                    raw_map.get(str(img_path), ''), trigger, local=True,
+                                    raw_map.get(str(img_path), ''), triggers_by_image[str(img_path)], local=True,
                                 )
                                 if auto_save and cap:
                                     img_path.with_suffix('.txt').write_text(cap + '\n', encoding='utf-8')
@@ -869,6 +898,10 @@ def start_job(data):
                     registry_update.get('vehicle_type', ''),
                     registry_update.get('vehicle_label', ''),
                 )
+            if auto_save:
+                for entry in registry_updates:
+                    if entry.get('enabled') and any(str(Path(path).parent) == entry.get('folder') for path in job['saved_paths']):
+                        reg_data = update_registry(entry.get('brand', ''), entry.get('pinyin', ''), entry.get('number', 0), entry.get('dataset_name', ''), entry.get('vehicle_type', ''), entry.get('vehicle_label', ''))
 
             with _jobs_lock:
                 job.update(state='complete', phase='打标完成', current_file='', registry=reg_data)

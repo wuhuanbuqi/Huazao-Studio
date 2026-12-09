@@ -22,6 +22,40 @@ SAMPLE_REGISTRY = """# LoRA Trigger Registry
 
 
 class CaptionerTests(unittest.TestCase):
+    def test_parent_scan_and_per_folder_triggers(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder).resolve()
+            a, b = root / 'one', root / 'two'
+            a.mkdir(); b.mkdir()
+            first, second = a / 'car.png', b / 'car.png'
+            Image.new('RGB', (16, 16)).save(first)
+            Image.new('RGB', (16, 16)).save(second)
+            images = captioner.scan_folder(str(root))['images']
+            self.assertEqual({item['group'] for item in images}, {str(a), str(b)})
+            payload = {'folder': str(root), 'images': [str(first), str(second)],
+                       'group_triggers': {str(a): 'ONE', str(b): 'TWO'}, 'engine': 'api'}
+            with patch.object(captioner.glm_config, 'internal', return_value={'_key': 'key'}), \
+                    patch.object(captioner, '_caption_with_api_vision', side_effect=lambda path, trigger, cfg: trigger + ', car'):
+                job = captioner.start_job(payload)
+                deadline = time.monotonic() + 3
+                while time.monotonic() < deadline:
+                    state = captioner.job_status(job['job_id'])
+                    if state['state'] != 'running':
+                        break
+                    time.sleep(.02)
+                self.assertEqual(state['state'], 'complete')
+                self.assertEqual(state['results'][str(first)], 'ONE, car')
+                self.assertEqual(state['results'][str(second)], 'TWO, car')
+            payload['group_triggers'].pop(str(b))
+            with self.assertRaises(ValueError):
+                captioner.start_job(payload)
+
+    def test_new_brand_initials_and_manual_override(self):
+        with patch.object(captioner, 'load_registry', return_value={'rows': []}), \
+                patch.object(captioner, 'unidecode', side_effect=lambda char: {'兔': 'Tu ', '子': 'Zi '}.get(char, char)):
+            self.assertEqual(captioner.suggest_trigger('D', '兔子')['trigger'], 'DTZ01')
+            self.assertEqual(captioner.suggest_trigger('D', '兔子', 'ABC')['trigger'], 'DABC01')
+
     def test_registry_parse_suggest_conflict_and_update(self):
         with tempfile.TemporaryDirectory() as folder:
             reg_file = Path(folder) / 'lora-registry.md'

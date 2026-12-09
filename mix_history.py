@@ -82,6 +82,7 @@ def save(data):
             'fixed': fixed, 'pool': pool, 'count': len(ranges), 'mode': mode,
             'ranges': [list(pair) for pair in ranges] if mode == 'manual' else [],
             'slots': slots,
+            'use_triggers': mix.get('use_triggers', False),
             'prompt': {'mode': prompt['mode'], 'variation': variation},
         },
     }

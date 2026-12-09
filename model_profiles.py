@@ -221,16 +221,17 @@ def validate_model(model_type, model_path):
             errors.append(f"无法读取模型组件：{exc}")
         return errors
     try:
-        if not (root / "model_index.json").is_file():
-            if model_type == "flux":
-                return [f"此目录没有完整的 FLUX.1-dev Diffusers 训练模型：{root}（缺少 model_index.json）"]
-            return ["模型目录不完整：缺少 model_index.json"]
-        index = json.loads((root / "model_index.json").read_text(encoding="utf-8"))
+        index_file = root / "model_index.json"
+        if not index_file.is_file():
+            errors.append(f"模型目录不完整：{root}（缺少 model_index.json）")
+            index = None
+        else:
+            index = json.loads(index_file.read_text(encoding="utf-8"))
         expected, components, tokenizers = DIFFUSERS.get(model_type, (
             "ZImagePipeline" if model_type == "zimage_base" else "FluxPipeline",
             "transformer vae text_encoder text_encoder_2" if model_type == "flux" else "transformer vae text_encoder",
             "tokenizer tokenizer_2" if model_type == "flux" else "tokenizer"))
-        if index.get("_class_name") != expected:
+        if index is not None and index.get("_class_name") != expected:
             errors.append(f"模型类型不符，需要 {expected}")
         for component in components.split():
             folder = root / component

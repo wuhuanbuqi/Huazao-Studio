@@ -310,6 +310,43 @@ def configure_comfy_path(value):
         return str(root)
 
 
+def stop_comfy():
+    global _comfy_lifetime, _managed_comfy
+    with gpu_access(), _start_lock:
+        if training_active():
+            raise RuntimeError('请先结束或停止训练，再退出 ComfyUI')
+        with _batch_lock:
+            if _active_batch:
+                raise RuntimeError('生图任务正在运行，请等任务结束后再退出 ComfyUI')
+        if _managed_comfy is None or _managed_comfy.poll() is not None:
+            _startup_state.update(state='idle', message='ComfyUI 已退出（可在左下角「设置」重新启动）')
+            return {'success': True, 'message': 'ComfyUI 已退出，可在左下角「设置」重新启动'}
+        queue = request('/queue', timeout=5)
+        if queue.get('queue_running') or queue.get('queue_pending'):
+            raise RuntimeError('ComfyUI 有运行中或排队中的任务，请等任务结束后再退出')
+        process = _managed_comfy
+        if process.poll() is None:
+            process.terminate()
+        try:
+            process.wait(timeout=8)
+        except subprocess.TimeoutExpired:
+            with _comfy_lifetime_lock:
+                _comfy_lifetime.close()
+                _comfy_lifetime = ExitStack()
+            try:
+                process.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                process.kill()
+                process.wait(timeout=5)
+        else:
+            with _comfy_lifetime_lock:
+                _comfy_lifetime.close()
+                _comfy_lifetime = ExitStack()
+        _managed_comfy = None
+        _startup_state.update(state='idle', message='ComfyUI 已退出（可在左下角「设置」重新启动）')
+        return {'success': True, 'message': 'ComfyUI 已正常退出，可在左下角「设置」重新启动'}
+
+
 def list_comfy_installations():
     seen = {}
     for candidate in (COMFY_ROOT, machine_paths.configured_comfy_root(), *machine_paths.discover_comfy_roots()):
@@ -1174,6 +1211,8 @@ def _prepare_mix(data):
         return None
     if not isinstance(mix, dict):
         raise ValueError('混抽配置无效，请刷新页面')
+    if type(mix.get('use_triggers', False)) is not bool:
+        raise ValueError('混抽触发词设置无效')
     fixed, pool = mix.get('fixed', []), mix.get('pool', [])
     count, mode = mix.get('count', 0), mix.get('mode', 'manual')
     if not isinstance(fixed, list) or len(fixed) > 100 or not isinstance(pool, list):
@@ -1240,7 +1279,12 @@ def _mix_image(data, plan, *, draw=True):
                      for name, bounds in zip(slots, ranges))
     else:
         loras.extend({'id': name, 'weight': bounds[0]} for name, bounds in zip(slots, ranges) if name is not None)
-    return dict(data, mix=None, loras=loras)
+    result = dict(data, mix=None, loras=loras)
+    if draw and data.get('mix', {}).get('use_triggers', False):
+        mix_ids = {item['id'] for item in data['mix'].get('fixed', [])} | set(pool)
+        triggers = [library_trigger(_resolve_lora_path(item['id'])) for item in loras if item['id'] in mix_ids]
+        result['prompt'] = _merge_triggers(result.get('prompt', ''), triggers)
+    return result
 
 def _load_workflow(name):
     return json.loads((WORKFLOW_DIR / name).read_text(encoding='utf-8'))
@@ -1447,7 +1491,6 @@ def build_graph(data):
     if not prompt: raise ValueError('请输入提示词')
     width,height=int(data.get('width',1024)),int(data.get('height',1024))
     if not (64<=width<=8000 and 64<=height<=8000): raise ValueError('宽高必须为 64 到 8000')
-    if kind not in ('flux2_edit', 'qwen_edit') and (width%8 or height%8): raise ValueError('宽高必须是 8 的倍数')
     steps=int(data.get('steps',30)); cfg=float(data.get('cfg',1));count=int(data.get('count',1));seed=int(data.get('seed',-1))
     if not 1<=steps<=100 or not 1<=count<=5000 or not 0<=cfg<=20: raise ValueError('生图参数超出范围')
     if seed == -1: seed=secrets.randbelow(2**63)
@@ -1484,10 +1527,15 @@ def build_graph(data):
         graph['sample']['inputs'].update(seed=seed, steps=steps, cfg=cfg, sampler_name=sampler, scheduler=scheduler)
         if img2img:
             graph['source']['inputs']['image'] = image_name
-            graph['source_size']['inputs'].update(width=width, height=height)
+            graph['source_size']['inputs'].update(width=(width + 7) // 8 * 8, height=(height + 7) // 8 * 8)
             graph['sample']['inputs']['denoise'] = denoise
         else:
-            graph['latent']['inputs'].update(width=width, height=height)
+            graph['latent']['inputs'].update(width=(width + 7) // 8 * 8, height=(height + 7) // 8 * 8)
+        if width % 8 or height % 8:
+            graph['final_size'] = {'class_type': 'ImageScale', 'inputs': {
+                'image': graph['save']['inputs']['images'], 'width': width, 'height': height,
+                'upscale_method': 'lanczos', 'crop': 'disabled'}}
+            graph['save']['inputs']['images'] = ['final_size', 0]
     prev='turbo' if kind == 'qwen_edit' else 'model'
     if kind not in ('flux2_edit', 'qwen_edit') and data.get('accelerate'):
         info = request('/object_info/LoraLoaderModelOnly')['LoraLoaderModelOnly']['input']['required']['lora_name'][0]
@@ -1684,10 +1732,32 @@ def gallery():
                 loras.append({'id': inputs.get('lora_name',''), 'weight': inputs.get('lora_strength',inputs.get('strength_model',0.8))})
         for node in record.get('outputs', {}).values():
             for image in node.get('images', []):
+                if COMFY_ROOT and image.get('type', 'output') == 'output':
+                    root = (COMFY_ROOT / 'output').resolve()
+                    candidate = (root / image.get('subfolder', '') / image.get('filename', '')).resolve()
+                    if not candidate.is_relative_to(root) or not candidate.is_file():
+                        continue
                 url = COMFY_URL+'/view?'+urllib.parse.urlencode({k:image[k] for k in ('filename','subfolder','type') if k in image})
                 output_size = graph.get('final_size' if qwen_edit else 'output_size', {}).get('inputs', {})
                 results.append({'id':prompt_id,'url':url,'name':image.get('filename','生成图片'),'prompt':graph.get('condition',{}).get('inputs',{}).get('prompt','') if qwen_edit else graph.get('positive',{}).get('inputs',{}).get('text',''),'model':'qwen_edit' if qwen_edit else 'flux2_edit' if editing else 'flux' if graph.get('model',{}).get('class_type')=='NunchakuFluxDiTLoader' else 'zimage','width':output_size.get('width',dimensions.get('width',1024)),'height':output_size.get('height',dimensions.get('height',1024)),'sampler':parameters.get('sampler_name','euler'),'scheduler':parameters.get('scheduler','normal'),'steps':parameters.get('steps',30),'cfg':parameters.get('cfg',1),'seed':str(parameters.get('seed',-1)),'loras':loras})
     return {'success':True,'images':results}
+
+
+def delete_gallery_image(url):
+    if not COMFY_ROOT:
+        raise ValueError('未配置 ComfyUI')
+    item = next((image for image in gallery()['images'] if image['url'] == url), None)
+    if not item:
+        raise ValueError('图片不在当前图库中')
+    query = urllib.parse.parse_qs(urllib.parse.urlparse(url).query)
+    if query.get('type', ['output'])[0] != 'output':
+        raise ValueError('只能删除输出图片')
+    root = (COMFY_ROOT / 'output').resolve()
+    target = (root / query.get('subfolder', [''])[0] / query.get('filename', [''])[0]).resolve()
+    if not target.is_relative_to(root) or not target.is_file():
+        raise ValueError('图片文件不存在')
+    target.unlink()
+    return {'success': True}
 
 # In-memory batch coordinator; submits one ComfyUI job at a time.
 _batch_lock = threading.Lock()

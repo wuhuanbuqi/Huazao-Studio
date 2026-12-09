@@ -648,13 +648,17 @@ input[type="text"]:focus,input[type="number"]:focus,select:focus,textarea:focus{
 .path-actions input{flex:1 1 220px;min-width:0}
 .model-check{margin:0 0 16px;padding:10px 12px;border-left:3px solid var(--card-hover);background:var(--input-bg)}
 .model-check p{flex:1 1 230px;font-size:13px;overflow-wrap:anywhere}
+.model-check .model-errors{flex-basis:100%;margin:0;padding-left:20px;font-size:13px;line-height:1.6;overflow-wrap:anywhere}
+.model-errors li{margin:6px 0}.model-errors button{margin-left:8px;vertical-align:middle}
 .control-panel .model-check > #modelHint{margin:0!important;line-height:1.5}
 .model-check{min-height:56px}
 .model-check[data-ready="true"]{border-color:var(--success)}
 .model-check[data-ready="false"]{border-color:var(--warning)}
 .model-check a{text-decoration:none}.model-check a[hidden],.path-actions [hidden]{display:none}
 .output-settings{margin-top:24px;border-top:1px solid var(--card-border);padding:18px 0}
-.output-settings h2{font-size:16px;margin-bottom:12px}.output-note{font-size:12px;color:var(--text-muted);margin-top:8px}
+.output-note{font-size:12px;color:var(--text-muted);margin-top:8px}
+.pool-option{display:flex;align-items:center;gap:8px;margin-top:20px;color:var(--text-secondary);font-size:13px;line-height:1.5;cursor:pointer}
+.pool-option input{width:16px;height:16px;margin:0;flex:none;accent-color:var(--accent);cursor:pointer}
     #downloadDialog,#modelScanDialog{width:min(620px,calc(100% - 32px));max-height:85vh;margin:auto;padding:18px;border:1px solid var(--card-border);border-radius:8px;background:var(--card-bg);color:var(--text-main)}
     #downloadDialog::backdrop,#modelScanDialog::backdrop{background:#14162966}
     #downloadDialog h2,#modelScanDialog h2{margin:0 0 10px;font-size:16px}
@@ -772,9 +776,10 @@ input[type="text"]:focus,input[type="number"]:focus,select:focus,textarea:focus{
     </div>
     <div class="model-check">
       <p id="modelHint" role="status">正在检查底模…</p>
-      <button id="modelScanSettings" class="btn btn-secondary" type="button" onclick="openModelScanSettings()">查找已有模型</button>
+      <a id="modelSourceLink" class="btn btn-secondary" target="_blank" rel="noopener noreferrer">模型下载链接</a>
       <button id="modelDownload" class="btn btn-secondary" type="button" onclick="openDownloadOrProgress()" style="white-space:nowrap" hidden>下载缺失文件</button>
       <button id="modelCancelDownload" class="btn btn-secondary" type="button" onclick="cancelModelDownload()" hidden style="display:none">终止下载</button>
+      <ul id="modelErrors" class="model-errors" hidden></ul>
     </div>
     <dialog id="modelScanDialog" aria-labelledby="modelScanTitle">
       <h2 id="modelScanTitle">指定模型文件夹</h2>
@@ -938,8 +943,7 @@ input[type="text"]:focus,input[type="number"]:focus,select:focus,textarea:focus{
   <div id="taskList" class="task-list">
     <!-- 动态卡片 -->
   </div>
-  <section class="output-settings" aria-labelledby="outputTitle">
-    <h2 id="outputTitle">LoRA 输出</h2>
+  <section class="output-settings" aria-label="输出设置">
     <div class="panel-row">
       <div class="form-group">
         <label for="outputDestination">输出方式</label>
@@ -958,6 +962,7 @@ input[type="text"]:focus,input[type="number"]:focus,select:focus,textarea:focus{
       </div>
     </div>
     <p id="outputNote" class="output-note"></p>
+    <label class="pool-option"><input type="checkbox" id="copyToPool" onchange="localStorage.setItem('trainer.copyToPool', String(this.checked)); if (this.checked) document.getElementById('outputDestination').value = 'folder'; syncOutputDestination()"><span>训练完成后复制到当前 ComfyUI 卡池</span></label>
   </section>
 </div>
 
@@ -1788,6 +1793,7 @@ input[type="text"]:focus,input[type="number"]:focus,select:focus,textarea:focus{
     checkedModelKey = '';
     modelReady = false;
     document.getElementById('modelHint').textContent = '等待模型文件检查…';
+    document.getElementById('modelErrors').hidden = true;
     document.getElementById('modelHint').parentElement.dataset.ready = 'false';
     updateStats();
   }
@@ -1933,6 +1939,10 @@ input[type="text"]:focus,input[type="number"]:focus,select:focus,textarea:focus{
   }
 
   function syncOutputDestination() {
+    if (document.getElementById('outputDestination').value === 'library' && document.getElementById('copyToPool').checked) {
+      document.getElementById('copyToPool').checked = false;
+      localStorage.setItem('trainer.copyToPool', 'false');
+    }
     const library = document.getElementById('outputDestination').value === 'library';
     const input = document.getElementById('outputFolderInput');
     const previouslyLibrary = input.readOnly;
@@ -1941,8 +1951,24 @@ input[type="text"]:focus,input[type="number"]:focus,select:focus,textarea:focus{
     if (library) input.value = libraryRoot ? libraryRoot + '\\' + document.getElementById('modelTypeInput').value.replaceAll(':', '-') : '';
     else if (previouslyLibrary) input.value = outputFolder;
     document.getElementById('btnBrowseOutput').hidden = library;
-    document.getElementById('outputNote').textContent = library && !libraryRoot ? '未配置 ComfyUI 模型库。' : '每个 LoRA 的封面取自训练集第一张目标图。';
+    document.getElementById('outputNote').textContent = library && !libraryRoot ? '未配置 ComfyUI 模型库。' : '';
     updateStats();
+  }
+
+  document.querySelector('.control-panel').appendChild(document.querySelector('.output-settings'));
+  document.getElementById('copyToPool').checked = localStorage.getItem('trainer.copyToPool') === 'true';
+
+  async function selectMissingModelFile(message, button) {
+    button.disabled = true;
+    try {
+      const selected = await (await fetch('/api/select_model_component')).json();
+      if (!selected.success || !selected.path) return;
+      const response = await fetch('/api/import_model_component', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({model_type:document.getElementById('modelTypeInput').value, model_path:document.getElementById('modelPathInput').value.trim(), source:selected.path, message})});
+      const result = await response.json();
+      if (!result.success) throw new Error(result.error || '导入失败');
+      await checkStatus();
+    } catch (error) { alert('导入模型文件失败：' + error.message); }
+    finally { button.disabled = false; }
   }
 
   function updateModelOptions() {
@@ -1990,6 +2016,9 @@ input[type="text"]:focus,input[type="number"]:focus,select:focus,textarea:focus{
       if (!override && document.activeElement !== pathInput) pathInput.value = data.model_path || '';
       const hint = document.getElementById('modelHint');
       const errors = data.model_errors || [];
+      const sourceLink = document.getElementById('modelSourceLink');
+      sourceLink.href = modelProfiles[selectedType]?.download_url || '#';
+      sourceLink.hidden = !errors.length || !modelProfiles[selectedType]?.download_url;
       const job = data.model_download || {};
       lastModelJob = job;
       const modalHoldingResult = document.getElementById('downloadDialog').open
@@ -2005,7 +2034,10 @@ input[type="text"]:focus,input[type="number"]:focus,select:focus,textarea:focus{
           return;
         }
       } else if (!modalHoldingResult && ['error', 'cancelled'].includes(job.state)) pendingDownloads.delete(selectedType);
-      hint.textContent = errors.length ? errors.slice(0, 8).join('；') : '模型文件检查通过；实际可用性取决于加载结果和显存。';
+      hint.textContent = errors.length ? '模型文件未就绪，请检查以下缺失或无效的组件：' : '模型文件检查通过；实际可用性取决于加载结果和显存。';
+      const errorList = document.getElementById('modelErrors');
+      errorList.replaceChildren(...errors.map(message => { const item = document.createElement('li'); item.append(document.createTextNode(message)); if (/缺少|权重缺失/.test(message)) { const button = document.createElement('button'); button.type = 'button'; button.className = 'btn btn-secondary btn-icon-only'; button.title = button.ariaLabel = '选择对应文件'; button.innerHTML = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"></path></svg>'; button.onclick = () => selectMissingModelFile(message, button); item.append(button); } return item; }));
+      errorList.hidden = !errors.length;
       hint.parentElement.dataset.ready = String(!errors.length);
       checkedModelKey = key;
       const trainingBusy = isBusyTrainingState(data.training_state);
@@ -2316,7 +2348,7 @@ input[type="text"]:focus,input[type="number"]:focus,select:focus,textarea:focus{
     document.getElementById('footerSelectedCount').innerText = selectedCount;
 
     const library = document.getElementById('outputDestination').value === 'library';
-    document.getElementById('btnLaunch').disabled = (selectedCount === 0 || scannedTrainingMode !== trainingMode || !modelReady || (library && !libraryRoot));
+    document.getElementById('btnLaunch').disabled = (selectedCount === 0 || scannedTrainingMode !== trainingMode || !modelReady || ((library || document.getElementById('copyToPool').checked) && !libraryRoot));
   }
 
   // 启动训练流程
@@ -2366,7 +2398,8 @@ input[type="text"]:focus,input[type="number"]:focus,select:focus,textarea:focus{
             cache_latents_to_disk: document.getElementById('cacheLatentsInput').value === 'true'
           } : {}),
           save_dir: saveDir,
-          output_destination: document.getElementById('outputDestination').value
+          output_destination: document.getElementById('outputDestination').value,
+          copy_to_pool: document.getElementById('copyToPool').checked
         })
       });
 

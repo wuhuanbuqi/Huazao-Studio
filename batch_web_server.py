@@ -48,7 +48,7 @@ WEB_DIR = os.path.join(SCRIPT_DIR, "web")
 
 _LAUNCH_NOTICE_LINES = (
     "=" * 68,
-    "   画造 Studio（Huazao Studio）v1.1.2 · 免费学习交流版",
+    "   画造 Studio（Huazao Studio）v1.1.3 · 免费学习交流版",
     "=" * 68,
     "  开源地址：https://github.com/wuhuanbuqi/Huazao-Studio",
     "-" * 68,
@@ -627,14 +627,14 @@ def choose_folder_dialog():
         return ""
 
 
-def choose_safetensors_dialog():
+def choose_safetensors_dialog(all_files=False):
     if sys.platform != "win32":
         return ""
     command = ("[Console]::OutputEncoding = [System.Text.UTF8Encoding]::new(); "
                "Add-Type -AssemblyName System.Windows.Forms; "
                "$f = New-Object System.Windows.Forms.OpenFileDialog; "
                "$f.Title = '选择 Safetensors 模型权重'; "
-               "$f.Filter = 'Safetensors (*.safetensors)|*.safetensors'; "
+               + ("$f.Filter = '所有文件 (*.*)|*.*'; " if all_files else "$f.Filter = 'Safetensors (*.safetensors)|*.safetensors'; ") +
                "if ($f.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) { [Console]::Write($f.FileName) }")
     try:
         result = subprocess.run(["powershell", "-NoProfile", "-STA", "-Command", command],
@@ -765,12 +765,18 @@ class TrainingManager:
             model_type, model_path, _ = resolve_model(params, AI_TOOLKIT_PATH)
             params = dict(params, model_type=model_type, model_path=model_path)
             destination = params.get("output_destination", "folder")
+            if destination == "library" and params.get("copy_to_pool"):
+                raise ValueError("自动复制到卡池时，请选择保存到指定目录以保留备份")
             if destination == "library":
                 if comfy_generation.MODEL_DIR is None:
                     raise ValueError("未配置 ComfyUI 模型库，请先连接 ComfyUI 或选择指定目录")
                 params["save_dir"] = str(comfy_generation.MODEL_DIR / "训练产物" / model_type.replace(":", "-"))
             elif destination != "folder":
                 raise ValueError("未知的输出方式")
+            if params.get("copy_to_pool"):
+                if comfy_generation.MODEL_DIR is None:
+                    raise ValueError("未配置 ComfyUI 模型库，无法自动复制到卡池")
+                params["pool_dir"] = str(comfy_generation.MODEL_DIR)
             save_dir = Path(str(params.get("save_dir") or OUTPUT_DIR).strip().strip('"') or OUTPUT_DIR)
             if not save_dir.is_absolute():
                 raise ValueError("输出目录必须是本机绝对路径")
@@ -1120,6 +1126,16 @@ class TrainingManager:
                             "batch_dir": batch_dir
                         })
                     self.add_log(f"[{time.strftime('%H:%M:%S')}] 训练成功！LoRA 已安全存入: {target_lora_path}")
+                    if params.get("pool_dir"):
+                        try:
+                            pool = Path(params["pool_dir"]) / "卡池" / comfy_generation.POOL_SUBDIR_BY_MODEL.get(params["model_type"], "Flux1") / batch_name
+                            pool.mkdir(parents=True, exist_ok=True)
+                            export_lora_assets(target_lora_path, pool / target_lora_name, task)
+                            self.add_log(f"[{time.strftime('%H:%M:%S')}] 已复制到 ComfyUI 卡池：{pool / target_lora_name}")
+                        except Exception as copy_error:
+                            self.add_log(f"[{time.strftime('%H:%M:%S')}] 卡池复制失败，原始输出已保留：{copy_error}")
+                            with self.lock:
+                                self.status["error_msg"] = f"卡池复制失败：{copy_error}"
                     try:
                         catalog_path = write_training_catalog(save_dir, batch_dir, batch_started_at, batch_params)
                         self.add_log(f"[{time.strftime('%H:%M:%S')}] 训练记录已更新: {catalog_path}")
@@ -1348,6 +1364,21 @@ class StandaloneTrainerHandler(BaseHTTPRequestHandler):
             self.wfile.write(json.dumps(data, ensure_ascii=False).encode("utf-8"))
             return
 
+        if path == '/api/generate/gallery/download':
+            try:
+                url = query.get('url', [''])[0]
+                if not any(item['url'] == url for item in comfy_generation.gallery()['images']):
+                    raise ValueError('图片不在当前图库中')
+                with urllib.request.urlopen(url, timeout=30) as response:
+                    self.send_response(200)
+                    self.send_header('Content-Type', response.headers.get('Content-Type', 'application/octet-stream'))
+                    self.send_header('Cache-Control', 'no-store')
+                    self.end_headers()
+                    shutil.copyfileobj(response, self.wfile)
+            except (ValueError, OSError):
+                self.send_error(404, 'Image not found')
+            return
+
         if path in ("/api/generate/loras", "/api/generate/history", "/api/generate/gallery"):
             try:
                 data = {"success": True, "loras": comfy_generation.list_loras()} if path.endswith("loras") else (comfy_generation.gallery() if path.endswith("gallery") else comfy_generation.history(query.get("id", [""])[0]))
@@ -1390,8 +1421,8 @@ class StandaloneTrainerHandler(BaseHTTPRequestHandler):
             self.wfile.write(json.dumps(result).encode("utf-8"))
             return
 
-        if path in ("/api/select_zimage_weights", "/api/select_flux_checkpoint"):
-            selected = choose_safetensors_dialog()
+        if path in ("/api/select_zimage_weights", "/api/select_flux_checkpoint", "/api/select_model_component"):
+            selected = choose_safetensors_dialog(path == "/api/select_model_component")
             self.send_response(200)
             self.send_header("Content-Type", "application/json; charset=utf-8")
             self.end_headers()
@@ -1504,6 +1535,61 @@ class StandaloneTrainerHandler(BaseHTTPRequestHandler):
             self._upscale_response(submit_upscale)
             return
         post_data = self.rfile.read(content_length)
+        if path == '/api/generate/gallery/delete':
+            try:
+                origin = self.headers.get('Origin')
+                if self.headers.get_content_type() != 'application/json' or (origin and origin != 'http://' + self.headers.get('Host', '')):
+                    raise ValueError('仅接受工作台页面的请求')
+                data = json.loads(post_data.decode('utf-8'))
+                result = comfy_generation.delete_gallery_image(data.get('url', ''))
+            except (ValueError, OSError, TypeError) as exc:
+                result = {'success': False, 'error': str(exc)}
+            self.send_response(200)
+            self.send_header('Content-Type', 'application/json; charset=utf-8')
+            self.end_headers()
+            self.wfile.write(json.dumps(result, ensure_ascii=False).encode('utf-8'))
+            return
+        if path == '/api/import_model_component':
+            try:
+                data = json.loads(post_data.decode('utf-8'))
+                model = data.get('model_type', '')
+                root = Path(data.get('model_path', ''))
+                source = Path(data.get('source', ''))
+                message = data.get('message', '')
+                if not root.is_absolute() or root.suffix.lower() == '.safetensors' or not source.is_absolute() or not source.is_file():
+                    raise ValueError('请选择有效的模型目录和文件')
+                if message not in validate_model(model, str(root)):
+                    raise ValueError('缺失项已变化，请刷新后重试')
+                match = re.search(r'(?:缺少或未下载完成：|缺少或为空：|权重缺失或为空：|缺少 )([\w.\-/]+)', message)
+                if '缺少 model_index.json' in message:
+                    relative = 'model_index.json'
+                elif match:
+                    relative = match.group(1)
+                    if message.endswith(' 权重'):
+                        relative = relative + '/' + source.name
+                else:
+                    raise ValueError('此错误无法通过选择单个文件修复，请选择完整模型目录')
+                parts = relative.split('/')
+                if any(part in ('', '.', '..') for part in parts) or source.name != parts[-1]:
+                    raise ValueError(f'请选择文件名为 {parts[-1]} 的对应文件')
+                if message.endswith(' 权重') and source.suffix.lower() != '.safetensors':
+                    raise ValueError('请选择 safetensors 权重文件')
+                target = root.joinpath(*parts)
+                if not target.resolve().is_relative_to(root.resolve()):
+                    raise ValueError('模型文件路径无效')
+                target.parent.mkdir(parents=True, exist_ok=True)
+                if source.resolve() != target.resolve():
+                    if target.exists():
+                        raise ValueError('目标文件已存在，请先检查模型目录')
+                    shutil.copy2(source, target)
+                result = {'success': True}
+            except (ValueError, OSError, TypeError) as exc:
+                result = {'success': False, 'error': str(exc)}
+            self.send_response(200)
+            self.send_header('Content-Type', 'application/json; charset=utf-8')
+            self.end_headers()
+            self.wfile.write(json.dumps(result, ensure_ascii=False).encode('utf-8'))
+            return
 
         if path in ('/api/upscale/cancel', '/api/train/stop-remaining'):
             def stop_task():
@@ -1541,7 +1627,7 @@ class StandaloneTrainerHandler(BaseHTTPRequestHandler):
                         data.get('target_name', ''),
                         data.get('items'),
                     )
-                return captioner.save_captions(data.get('folder', ''), data.get('items', []), data.get('registry_update'))
+                return captioner.save_captions(data.get('folder', ''), data.get('items', []), data.get('registry_update'), data.get('registry_updates'))
 
             self._upscale_response(run_caption_post)
             return
@@ -1756,6 +1842,26 @@ class StandaloneTrainerHandler(BaseHTTPRequestHandler):
             self.wfile.write(json.dumps(data, ensure_ascii=False).encode("utf-8"))
             return
 
+        if path == "/api/generate/comfy-stop":
+            origin = self.headers.get('Origin')
+            host = self.headers.get('Host', '')
+            allowed_hosts = {f'{name}:{self.server.server_port}' for name in ('127.0.0.1', 'localhost')}
+            if (host not in allowed_hosts or self.headers.get_content_type() != 'application/json'
+                    or (origin is not None and origin != 'http://' + host)):
+                self._upscale_json({'success': False, 'error': '仅接受工作台页面的请求'}, 403)
+                return
+            try:
+                data = comfy_generation.stop_comfy()
+                self.send_response(200)
+            except Exception as exc:
+                data = {"success": False, "error": str(exc)}
+                self.send_response(400)
+            self.send_header("Content-Type", "application/json; charset=utf-8")
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            self.wfile.write(json.dumps(data, ensure_ascii=False).encode("utf-8"))
+            return
+
         if path == "/api/generate/start":
             try:
                 data = comfy_generation.submit(json.loads(post_data.decode("utf-8")))
@@ -1808,6 +1914,7 @@ class StandaloneTrainerHandler(BaseHTTPRequestHandler):
                     "resolution": data.get("resolution", 1024),
                     "save_dir": data.get("save_dir", ""),
                     "output_destination": data.get("output_destination", "folder"),
+                    "copy_to_pool": data.get("copy_to_pool") is True,
                     "training_mode": data.get("training_mode"),
                 }
                 if params["model_type"] == "zimage_base":

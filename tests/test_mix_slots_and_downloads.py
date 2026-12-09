@@ -46,6 +46,22 @@ class MixSlotTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 comfy._prepare_mix(self.data)
 
+    def test_triggers_follow_the_draw_and_can_be_disabled(self):
+        self.mix.update(count=1, slots=['B'], use_triggers=True)
+        self.data['prompt'] = 'Bword, landscape'
+        plan = comfy._prepare_mix(self.data)
+        with patch.object(comfy, '_resolve_lora_path', side_effect=lambda name: name), \
+             patch.object(comfy, 'library_trigger', side_effect=lambda name: name + 'word'):
+            self.assertEqual(comfy._mix_image(self.data, plan)['prompt'], 'Bword, landscape')
+            self.mix['slots'] = ['C']
+            plan = comfy._prepare_mix(self.data)
+            self.assertEqual(comfy._mix_image(self.data, plan)['prompt'], 'Cword, Bword, landscape')
+            self.mix['use_triggers'] = False
+            self.assertEqual(comfy._mix_image(self.data, plan)['prompt'], 'Bword, landscape')
+        self.mix['use_triggers'] = True
+        with tempfile.TemporaryDirectory() as folder, patch.object(mix_history, 'HISTORY', Path(folder) / 'mix.json'):
+            self.assertTrue(mix_history.save(dict(self.data, enabled=True))['mix']['use_triggers'])
+
 
 class ModelDownloadTests(unittest.TestCase):
     def test_configured_scan_finds_verified_file_in_nested_directory(self):

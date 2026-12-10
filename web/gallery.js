@@ -51,6 +51,16 @@
   showGalleryDetail = function(index) {
     originalDetail(index);
     const image = realGallery[index]; if (!image) return;
+    if (image.has_parameters === false) {
+      detail.querySelector('#reuseParameters').remove();
+      detail.querySelectorAll('h3, .gallery-prompt, .detail-row').forEach(element => {
+        if (!element.closest('.gallery-title-row')) element.remove();
+      });
+      const notice = document.createElement('p');
+      notice.className = 'gallery-notice';
+      notice.textContent = '这张图片没有可用的生成参数记录。';
+      detail.append(notice);
+    }
     const actions = document.createElement('div'); actions.className = 'gallery-actions';
     const download = document.createElement('button'); download.textContent = '下载';
     download.onclick = async () => {

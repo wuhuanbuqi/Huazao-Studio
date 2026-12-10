@@ -1712,7 +1712,10 @@ def history(prompt_id):
 
 
 def gallery():
-    records = request('/history', timeout=60)
+    try:
+        records = request('/history', timeout=8)
+    except (OSError, RuntimeError, ValueError):
+        records = {}
     results = []
     for prompt_id, record in reversed(list(records.items())):
         info = record.get('prompt', [])
@@ -1739,7 +1742,23 @@ def gallery():
                         continue
                 url = COMFY_URL+'/view?'+urllib.parse.urlencode({k:image[k] for k in ('filename','subfolder','type') if k in image})
                 output_size = graph.get('final_size' if qwen_edit else 'output_size', {}).get('inputs', {})
-                results.append({'id':prompt_id,'url':url,'name':image.get('filename','生成图片'),'prompt':graph.get('condition',{}).get('inputs',{}).get('prompt','') if qwen_edit else graph.get('positive',{}).get('inputs',{}).get('text',''),'model':'qwen_edit' if qwen_edit else 'flux2_edit' if editing else 'flux' if graph.get('model',{}).get('class_type')=='NunchakuFluxDiTLoader' else 'zimage','width':output_size.get('width',dimensions.get('width',1024)),'height':output_size.get('height',dimensions.get('height',1024)),'sampler':parameters.get('sampler_name','euler'),'scheduler':parameters.get('scheduler','normal'),'steps':parameters.get('steps',30),'cfg':parameters.get('cfg',1),'seed':str(parameters.get('seed',-1)),'loras':loras})
+                results.append({'id':prompt_id,'url':url,'name':image.get('filename','生成图片'),'prompt':graph.get('condition',{}).get('inputs',{}).get('prompt','') if qwen_edit else graph.get('positive',{}).get('inputs',{}).get('text',''),'model':'qwen_edit' if qwen_edit else 'flux2_edit' if editing else 'flux' if graph.get('model',{}).get('class_type')=='NunchakuFluxDiTLoader' else 'zimage','width':output_size.get('width',dimensions.get('width',1024)),'height':output_size.get('height',dimensions.get('height',1024)),'sampler':parameters.get('sampler_name','euler'),'scheduler':parameters.get('scheduler','normal'),'steps':parameters.get('steps',30),'cfg':parameters.get('cfg',1),'seed':str(parameters.get('seed',-1)),'loras':loras,'has_parameters':True})
+    if COMFY_ROOT:
+        root = (COMFY_ROOT / 'output').resolve()
+        known = set()
+        for item in results:
+            query = urllib.parse.parse_qs(urllib.parse.urlparse(item['url']).query)
+            known.add((root / query.get('subfolder', [''])[0] / query.get('filename', [''])[0]).resolve())
+        if root.is_dir():
+            for path in root.rglob('*'):
+                if path.suffix.lower() not in ('.png', '.jpg', '.jpeg', '.webp', '.bmp'):
+                    continue
+                resolved = path.resolve()
+                if not resolved.is_relative_to(root) or not resolved.is_file() or resolved in known:
+                    continue
+                subfolder = path.parent.relative_to(root).as_posix()
+                url = COMFY_URL + '/view?' + urllib.parse.urlencode({'filename': path.name, 'subfolder': '' if subfolder == '.' else subfolder, 'type': 'output'})
+                results.append({'id': '', 'url': url, 'name': path.name, 'prompt': '', 'model': '', 'width': '', 'height': '', 'sampler': '', 'scheduler': '', 'steps': '', 'cfg': '', 'seed': '', 'loras': [], 'has_parameters': False})
     return {'success':True,'images':results}
 
 

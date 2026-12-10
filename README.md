@@ -2,7 +2,7 @@
 
 # ✳ 画造 Studio（Huazao Studio）`v1.1.3`
 
-**专为设计师打造的「极速批量炼丹 + 有规律多 LoRA 混抽」AI 设计抽卡工作台**  
+**专为设计师设计的「极速批量炼丹 + 有规律多 LoRA 混抽」AI 设计抽卡工作台**  
 **RTX 4090 仅需 1-3 张图、10 分钟练出一个设计特征 LoRA · 让灵感抽卡可控制、可复现、可批量落地**
 
 ![Version](https://img.shields.io/badge/Version-v1.1.3-6a5af9)
